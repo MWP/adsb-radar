@@ -120,6 +120,37 @@ static bool init_ttf(AppState *app)
         return false;
     }
 
+    /* Label font — monospace radar style; falls back through common system
+       monospace fonts, then to the main font */
+    {
+        float size = app->config.label_font_size_pt > 0.0f
+                     ? app->config.label_font_size_pt
+                     : app->config.font_size_pt;
+        const char *candidates[] = {
+            app->config.label_font_path[0] ? app->config.label_font_path : NULL,
+            "assets/fonts/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+            "/System/Library/Fonts/Menlo.ttc",
+        };
+        app->label_font = NULL;
+        for (size_t i = 0; i < SDL_arraysize(candidates) && !app->label_font; i++) {
+            if (!candidates[i]) continue;
+            app->label_font = TTF_OpenFont(candidates[i], size);
+            if (app->label_font)
+                SDL_Log("Label font: %s (%.1f pt, fixed width: %s)", candidates[i],
+                        size, TTF_FontIsFixedWidth(app->label_font) ? "yes" : "no");
+            else
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "Label font '%s' not usable: %s", candidates[i], SDL_GetError());
+        }
+        if (!app->label_font) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "No monospace label font found; using main font");
+            app->label_font = app->font;
+        }
+    }
+
     /* List font — separate path/size or fall back to main font */
     const char *lpath = app->config.list_font_path[0]
                         ? app->config.list_font_path
@@ -315,6 +346,10 @@ void app_state_destroy(AppState *app)
         if (mf && mf != app->font && mf != app->list_font)
             TTF_CloseFont(mf);
         app->map_layer_fonts[i] = NULL;
+    }
+    if (app->label_font && app->label_font != app->font) {
+        TTF_CloseFont(app->label_font);
+        app->label_font = NULL;
     }
     if (app->list_font && app->list_font != app->font) {
         TTF_CloseFont(app->list_font);

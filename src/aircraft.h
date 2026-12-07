@@ -31,6 +31,17 @@ typedef struct {
     float   rssi;             /* dBFS; NaN if unknown */
     float   seen;             /* seconds since last message */
     float   seen_pos;         /* seconds since last position */
+    char    squawk[5];        /* 4 octal digits, empty if unknown */
+    char    category[3];      /* emitter category e.g. "A3" */
+    char    type[9];          /* ICAO type code e.g. "A320" (db-enabled feeders only) */
+    char    reg[13];          /* registration (db-enabled feeders only) */
+    char    desc[33];         /* long type description (db-enabled feeders only) */
+    char    emergency[16];    /* "none", "general", "lifeguard", ... */
+    float   baro_rate;        /* ft/min; NaN if unknown */
+    float   alt_geom;         /* feet; NaN if unknown */
+    float   ias, tas, mach;   /* kt, kt, Mach; NaN if unknown */
+    float   mag_heading;      /* degrees; NaN if unknown */
+    float   nav_alt;          /* selected altitude (MCP/FCU), feet; NaN if unknown */
     Uint64  last_updated_ms;  /* SDL_GetTicks() when last written */
     float   fade_alpha;       /* 1.0 = full, 0.0 = expired */
     bool    has_position;

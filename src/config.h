@@ -13,6 +13,16 @@ typedef enum {
 
 #define MAX_MAP_LAYERS 16
 
+#define LABEL_MAX_LINES  6
+#define LABEL_MAX_FIELDS 8
+
+typedef enum {
+    LF_CALLSIGN, LF_HEX, LF_TYPE, LF_REG, LF_DESC, LF_CATEGORY, LF_SQUAWK,
+    LF_ALT, LF_ALT_GEOM, LF_VS, LF_GS, LF_IAS, LF_TAS, LF_MACH,
+    LF_TRACK, LF_MAG, LF_SEL_ALT, LF_RSSI, LF_SEEN, LF_DIST, LF_BEARING,
+    LF_COUNT
+} LabelField;
+
 typedef struct {
     MapSourceType type;
     char          path[512];
@@ -63,6 +73,11 @@ typedef struct {
     float font_size_pt;
     char  list_font_path[512]; /* empty = use font_path */
     float list_font_size_pt;   /* 0 = use font_size_pt */
+    char  label_font_path[512]; /* empty = use font_path */
+    float label_font_size_pt;   /* 0 = use font_size_pt */
+    int   label_line_count;
+    int   label_field_count[LABEL_MAX_LINES];
+    LabelField label_fields[LABEL_MAX_LINES][LABEL_MAX_FIELDS];
 
     /* Units */
     bool  units_metric;      /* false = imperial (nm/kt/ft), true = metric (km/kmh/m) */
@@ -84,11 +99,16 @@ typedef struct {
     Uint8 col_aircraft[4];
     Uint8 col_heading[4];
     Uint8 col_label[4];
+    Uint8 col_label_emergency[4];
+    Uint8 col_label_bg[4];        /* label box fill; alpha 0 disables the box */
     Uint8 col_gps_marker[4];
     Uint8 col_max_range[4];
     Uint8 col_max_range_fill[4];
     Uint8 col_inactive[4];        /* dot/trail/heading colour for stale aircraft */
 } Config;
+
+/* Name used in the ini for a label field. */
+const char *label_field_name(LabelField f);
 
 /* Populate cfg with built-in defaults, then overlay from file.
    Returns true on success; file not found is not an error (uses defaults). */

@@ -1,6 +1,7 @@
 // adsb-radar — INI config file parser; populates Config struct from adsb-radar.ini
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _POSIX_C_SOURCE 200809L
 #include "config.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,8 +64,22 @@ void config_defaults(Config *cfg)
     cfg->col_aircraft[2] = 0;   cfg->col_aircraft[3] = 255;
     cfg->col_heading[0] = 0;   cfg->col_heading[1] = 200;
     cfg->col_heading[2] = 200; cfg->col_heading[3] = 255;
-    cfg->col_label[0] = 200; cfg->col_label[1] = 200;
-    cfg->col_label[2] = 200; cfg->col_label[3] = 220;
+    cfg->col_label[0] = 80;  cfg->col_label[1] = 255;
+    cfg->col_label[2] = 120; cfg->col_label[3] = 230;
+    cfg->col_label_emergency[0] = 255; cfg->col_label_emergency[1] = 60;
+    cfg->col_label_emergency[2] = 60;  cfg->col_label_emergency[3] = 255;
+
+    cfg->col_label_bg[0] = 0; cfg->col_label_bg[1] = 12;
+    cfg->col_label_bg[2] = 6; cfg->col_label_bg[3] = 255;
+
+    cfg->label_font_path[0]   = '\0';
+    cfg->label_font_size_pt   = 0.0f;
+    cfg->label_line_count     = 2;
+    cfg->label_field_count[0] = 1;
+    cfg->label_fields[0][0]   = LF_CALLSIGN;
+    cfg->label_field_count[1] = 2;
+    cfg->label_fields[1][0]   = LF_ALT;
+    cfg->label_fields[1][1]   = LF_GS;
 
     cfg->max_range_circle       = false;
     cfg->max_range_fill         = false;
@@ -91,6 +106,54 @@ static void trim(char *s)
     char *p = s;
     while (*p && isspace((unsigned char)*p)) p++;
     if (p != s) memmove(s, p, strlen(p) + 1);
+}
+
+static const char *const LABEL_FIELD_NAMES[LF_COUNT] = {
+    "callsign", "hex", "type", "reg", "desc", "category", "squawk",
+    "alt", "alt_geom", "vs", "gs", "ias", "tas", "mach",
+    "track", "mag", "sel_alt", "rssi", "seen", "dist", "bearing",
+};
+
+const char *label_field_name(LabelField f)
+{
+    return (f >= 0 && f < LF_COUNT) ? LABEL_FIELD_NAMES[f] : "";
+}
+
+/* "callsign type | alt vs gs | track" -> lines of fields. */
+static void parse_label_lines(const char *val, Config *cfg)
+{
+    char buf[512];
+    strncpy(buf, val, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    cfg->label_line_count = 0;
+    char *save_line = NULL;
+    for (char *line = strtok_r(buf, "|", &save_line);
+         line && cfg->label_line_count < LABEL_MAX_LINES;
+         line = strtok_r(NULL, "|", &save_line)) {
+        int li = cfg->label_line_count;
+        int n = 0;
+        char *save_tok = NULL;
+        for (char *tok = strtok_r(line, ", \t", &save_tok);
+             tok && n < LABEL_MAX_FIELDS;
+             tok = strtok_r(NULL, ", \t", &save_tok)) {
+            bool known = false;
+            for (int f = 0; f < LF_COUNT; f++) {
+                if (strcmp(tok, LABEL_FIELD_NAMES[f]) == 0) {
+                    cfg->label_fields[li][n++] = (LabelField)f;
+                    known = true;
+                    break;
+                }
+            }
+            if (!known)
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "Unknown label field '%s' ignored", tok);
+        }
+        if (n > 0) {
+            cfg->label_field_count[li] = n;
+            cfg->label_line_count++;
+        }
+    }
 }
 
 static bool parse_color(const char *val, Uint8 out[4])
@@ -248,6 +311,14 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("font", "list_size_pt"))
             cfg->list_font_size_pt = (float)atof(val);
 
+        else if (MATCH("font", "label_path"))
+            strncpy(cfg->label_font_path, val, sizeof(cfg->label_font_path) - 1);
+        else if (MATCH("font", "label_size_pt"))
+            cfg->label_font_size_pt = (float)atof(val);
+
+        else if (MATCH("labels", "lines"))
+            parse_label_lines(val, cfg);
+
         else if (MATCH("units", "system"))
             cfg->units_metric = (strcmp(val, "metric") == 0);
 
@@ -271,6 +342,8 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("colours", "aircraft"))     parse_color(val, cfg->col_aircraft);
         else if (MATCH("colours", "heading"))      parse_color(val, cfg->col_heading);
         else if (MATCH("colours", "label"))        parse_color(val, cfg->col_label);
+        else if (MATCH("colours", "label_emergency")) parse_color(val, cfg->col_label_emergency);
+        else if (MATCH("colours", "label_bg"))     parse_color(val, cfg->col_label_bg);
         else if (MATCH("colours", "gps_marker"))   parse_color(val, cfg->col_gps_marker);
         else if (MATCH("colours", "max_range"))      parse_color(val, cfg->col_max_range);
         else if (MATCH("colours", "max_range_fill")) parse_color(val, cfg->col_max_range_fill);

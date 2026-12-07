@@ -1017,6 +1017,15 @@ void render_frame(AppState *app)
     }
 
     /* 7. Labels */
+    double ref_lat = cfg->center_lat, ref_lon = cfg->center_lon;
+    if (cfg->gps_enabled) {
+        SDL_LockMutex(app->gps.gps_mutex);
+        if (app->gps.fix_status == GPS_STATUS_FIX) {
+            ref_lat = app->gps.lat;
+            ref_lon = app->gps.lon;
+        }
+        SDL_UnlockMutex(app->gps.gps_mutex);
+    }
     for (int i = 0; i < snap_count; i++) {
         const Aircraft *ac = &snapshot[i];
         if (!ac->has_position) continue;
@@ -1027,10 +1036,9 @@ void render_frame(AppState *app)
         float sx, sy;
         if (!geo_to_screen(&app->proj, ac->lat, ac->lon, &sx, &sy)) continue;
 
-        render_label(&app->label_cache, app->font, app->renderer,
-                     app->text_engine, ac,
+        render_label(&app->label_cache, app->label_font, app->renderer, app->text_engine, ac,
                      sx, sy - cfg->aircraft_dot_radius - 2.0f,
-                     cfg->units_metric);
+                     cfg, ref_lat, ref_lon);
     }
 
     label_cache_prune(&app->label_cache, snapshot, snap_count);

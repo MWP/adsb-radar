@@ -20,6 +20,7 @@ typedef struct AppState {
     SDL_Renderer    *renderer;
     TTF_TextEngine  *text_engine;
     TTF_Font        *font;
+    TTF_Font        *label_font; /* aircraft labels; may equal font */
     TTF_Font        *list_font;  /* for aircraft list panel; may equal font */
 
     AircraftList     aircraft_list;

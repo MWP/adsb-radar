@@ -23,6 +23,17 @@ static double get_double(cJSON *obj, const char *key)
     return NAN;
 }
 
+static void get_string(cJSON *obj, const char *key, char *dst, size_t cap)
+{
+    cJSON *item = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (item && cJSON_IsString(item) && item->valuestring) {
+        strncpy(dst, item->valuestring, cap - 1);
+        dst[cap - 1] = '\0';
+        int len = (int)strlen(dst);
+        while (len > 0 && dst[len - 1] == ' ') dst[--len] = '\0';
+    }
+}
+
 void parse_aircraft_json(const char *json_body, AircraftList *list)
 {
     cJSON *root = cJSON_Parse(json_body);
@@ -79,6 +90,22 @@ void parse_aircraft_json(const char *json_body, AircraftList *list)
         ac.rssi      = get_float(ac_j, "rssi");
         ac.seen      = get_float(ac_j, "seen");
         ac.seen_pos  = get_float(ac_j, "seen_pos");
+        ac.baro_rate = get_float(ac_j, "baro_rate");
+        ac.alt_geom  = get_float(ac_j, "alt_geom");
+        ac.ias       = get_float(ac_j, "ias");
+        ac.tas       = get_float(ac_j, "tas");
+        ac.mach      = get_float(ac_j, "mach");
+        ac.mag_heading = get_float(ac_j, "mag_heading");
+        ac.nav_alt   = get_float(ac_j, "nav_altitude_mcp");
+        if (isnan(ac.nav_alt))
+            ac.nav_alt = get_float(ac_j, "nav_altitude_fms");
+
+        get_string(ac_j, "squawk",    ac.squawk,    sizeof(ac.squawk));
+        get_string(ac_j, "category",  ac.category,  sizeof(ac.category));
+        get_string(ac_j, "t",         ac.type,      sizeof(ac.type));
+        get_string(ac_j, "r",         ac.reg,       sizeof(ac.reg));
+        get_string(ac_j, "desc",      ac.desc,      sizeof(ac.desc));
+        get_string(ac_j, "emergency", ac.emergency, sizeof(ac.emergency));
 
         /* Reject physically impossible values — these are corrupted messages */
         if (!isnan(ac.alt_baro) &&
@@ -86,6 +113,9 @@ void parse_aircraft_json(const char *json_body, AircraftList *list)
             ac.alt_baro = NAN;
         if (!isnan(ac.gs) && (ac.gs < 0.0f || ac.gs > 800.0f))
             ac.gs = NAN;
+        if (!isnan(ac.ias) && (ac.ias < 0.0f || ac.ias > 800.0f)) ac.ias = NAN;
+        if (!isnan(ac.tas) && (ac.tas < 0.0f || ac.tas > 1000.0f)) ac.tas = NAN;
+        if (!isnan(ac.mach) && (ac.mach < 0.0f || ac.mach > 3.0f)) ac.mach = NAN;
         if (!isnan(ac.track) && (ac.track < 0.0f || ac.track >= 360.0f))
             ac.track = NAN;
 

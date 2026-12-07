@@ -5,10 +5,11 @@
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 #include "aircraft.h"
+#include "config.h"
 
 /* Per-aircraft label cache entry */
 typedef struct {
-    char       key[32];       /* "hex:flight:alt:gs" used to detect changes */
+    char       key[320];      /* "hex:" + rendered text; detects content changes */
     TTF_Text  *text;
 } LabelEntry;
 
@@ -21,6 +22,7 @@ void label_cache_init(LabelCache *cache);
 void label_cache_destroy(LabelCache *cache);
 
 /* Draw label for aircraft at screen position (sx, sy).
+   Content comes from cfg->label_fields; ref_lat/ref_lon feed dist/bearing.
    Creates/updates a cached TTF_Text object as needed. */
 void render_label(LabelCache *cache,
                   TTF_Font *font,
@@ -28,7 +30,8 @@ void render_label(LabelCache *cache,
                   TTF_TextEngine *engine,
                   const Aircraft *ac,
                   float sx, float sy,
-                  bool metric);
+                  const Config *cfg,
+                  double ref_lat, double ref_lon);
 
 /* Remove cache entries for aircraft that are no longer active. */
 void label_cache_prune(LabelCache *cache,

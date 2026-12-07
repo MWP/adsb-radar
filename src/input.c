@@ -89,6 +89,10 @@ static bool check_buttons(AppState *app, float x, float y,
     if (point_in_rect(x, y, &pan[2])) { projection_pan(&app->proj,  PAN_STEP,  0.0f);    *projection_changed = true; return true; }
     if (point_in_rect(x, y, &pan[3])) { projection_pan(&app->proj, -PAN_STEP,  0.0f);    *projection_changed = true; return true; }
 
+    SDL_FRect night;
+    render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
+    if (point_in_rect(x, y, &night)) { app->night_mode = !app->night_mode; return true; }
+
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
     if (point_in_rect(x, y, &home)) { projection_reset(&app->proj); *projection_changed = true; return true; }

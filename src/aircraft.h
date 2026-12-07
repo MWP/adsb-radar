@@ -56,6 +56,12 @@ typedef struct {
     SDL_Mutex   *mutex;
 } AircraftList;
 
+/* True for squawk 7500/7600/7700 or any emergency flag other than "none". */
+bool aircraft_is_emergency(const Aircraft *ac);
+
+/* Short human label for an emergency ("EMERGENCY", "NO RADIO", "HIJACK", ...). */
+const char *aircraft_emergency_text(const Aircraft *ac);
+
 void aircraft_list_init(AircraftList *list);
 void aircraft_list_destroy(AircraftList *list);
 

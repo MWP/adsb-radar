@@ -141,14 +141,6 @@ static bool format_field(LabelField f, const Aircraft *ac, bool metric,
     }
 }
 
-static bool is_emergency(const Aircraft *ac)
-{
-    if (strcmp(ac->squawk, "7500") == 0 || strcmp(ac->squawk, "7600") == 0 ||
-        strcmp(ac->squawk, "7700") == 0)
-        return true;
-    return ac->emergency[0] && strcmp(ac->emergency, "none") != 0;
-}
-
 void render_label(LabelCache *cache,
                   TTF_Font *font,
                   SDL_Renderer *renderer,
@@ -156,12 +148,21 @@ void render_label(LabelCache *cache,
                   const Aircraft *ac,
                   float sx, float sy,
                   const Config *cfg,
-                  double ref_lat, double ref_lon)
+                  double ref_lat, double ref_lon,
+                  bool compact)
 {
     char label[256] = "";
     size_t len = 0;
 
-    for (int l = 0; l < cfg->label_line_count; l++) {
+    if (compact) {
+        char tok[48];
+        if (format_field(LF_CALLSIGN, ac, cfg->units_metric, ref_lat, ref_lon,
+                         tok, sizeof(tok)))
+            snprintf(label, sizeof(label), "%s", tok);
+        len = strlen(label);
+    }
+
+    for (int l = 0; !compact && l < cfg->label_line_count; l++) {
         char line[128] = "";
         size_t ll = 0;
         for (int i = 0; i < cfg->label_field_count[l]; i++) {
@@ -178,7 +179,7 @@ void render_label(LabelCache *cache,
     }
     if (!len) return;
 
-    bool emergency = is_emergency(ac);
+    bool emergency = aircraft_is_emergency(ac);
 
     char key[sizeof(((LabelEntry *)0)->key)];
     snprintf(key, sizeof(key), "%.6s:%c%s", ac->hex, emergency ? '!' : '.', label);

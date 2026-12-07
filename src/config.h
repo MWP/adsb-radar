@@ -67,6 +67,12 @@ typedef struct {
     float  trail_seconds;         /* 0 = disabled */
     float  aircraft_dot_radius;
     float  heading_line_length;
+    bool   trail_solid;           /* false = dotted trail, true = solid fading line */
+    char   aircraft_db_path[512]; /* empty = no offline type/registration lookup */
+    bool   emergency_alert;       /* banner + pulsing border for 7500/7600/7700 */
+    bool   show_altitude_legend;
+    int    label_full_count;      /* nearest N aircraft get the full label; 0 = all */
+    bool   night_mode;            /* initial state of the night filter */
 
     /* Labels */
     char  font_path[512];
@@ -100,6 +106,7 @@ typedef struct {
     Uint8 col_heading[4];
     Uint8 col_label[4];
     Uint8 col_label_emergency[4];
+    Uint8 col_night_filter[4];    /* multiplied over the whole screen in night mode */
     Uint8 col_label_bg[4];        /* label box fill; alpha 0 disables the box */
     Uint8 col_gps_marker[4];
     Uint8 col_max_range[4];

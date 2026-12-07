@@ -142,6 +142,26 @@ Key sections:
 
 ---
 
+## Aircraft labels and display options
+
+- `[labels] lines` chooses the fields on each label (callsign, type, reg, squawk, alt, vs, gs, track, dist, bearing, ...). `full_label_count` limits the full label to the nearest N aircraft.
+- Squawks 7500/7600/7700 turn the label red and trigger a pulsing border and banner (`emergency_alert`).
+- A colour key for the altitude gradient is drawn bottom-left (`altitude_legend`).
+- The `NGT`/`DAY` button (or `night_mode` and `night_filter`) dims the whole screen with a red tint.
+- `trail_style = line` draws solid fading trails instead of dotted ones.
+
+### Aircraft type and registration lookup
+
+Plain dump1090-fa does not send `t` (type) or `r` (registration). `assets/aircraft.db` fills them in from the ICAO address. It is built from the [tar1090-db](https://github.com/wiedehopf/tar1090-db) project and can be regenerated with:
+
+```bash
+python3 tools/build_aircraft_db.py
+```
+
+Set `[aircraft] database` to an empty value to disable the lookup.
+
+---
+
 ## Map data
 
 Two GeoJSON files are included:

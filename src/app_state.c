@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app_state.h"
+#include "aircraft_db.h"
 #include "network.h"
 #include "gps.h"
 #include "map_geojson.h"
@@ -247,6 +248,8 @@ bool app_state_init(AppState *app, int argc, char **argv)
 
     aircraft_list_init(&app->aircraft_list);
     label_cache_init(&app->label_cache);
+    app->night_mode = app->config.night_mode;
+    aircraft_db_load(app->config.aircraft_db_path);
     input_init(&app->input);
     app->max_range_km = 0;
 
@@ -329,6 +332,7 @@ void app_state_destroy(AppState *app)
     if (app->quit_mutex) { SDL_DestroyMutex(app->quit_mutex);     app->quit_mutex = NULL; }
 
     label_cache_destroy(&app->label_cache);
+    aircraft_db_free();
     aircraft_list_destroy(&app->aircraft_list);
 
     for (int i = 0; i < app->map_layer_count; i++) {

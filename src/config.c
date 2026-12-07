@@ -47,6 +47,15 @@ void config_defaults(Config *cfg)
     cfg->trail_seconds       = 0.0f;
     cfg->aircraft_dot_radius = 5.0f;
     cfg->heading_line_length = 20.0f;
+    cfg->trail_solid         = false;
+    strncpy(cfg->aircraft_db_path, "assets/aircraft.db",
+            sizeof(cfg->aircraft_db_path) - 1);
+    cfg->emergency_alert       = true;
+    cfg->show_altitude_legend  = true;
+    cfg->label_full_count      = 0;
+    cfg->night_mode            = false;
+    cfg->col_night_filter[0] = 255; cfg->col_night_filter[1] = 70;
+    cfg->col_night_filter[2] = 50;  cfg->col_night_filter[3] = 255;
 
     strncpy(cfg->font_path, "assets/fonts/DejaVuSans.ttf",
             sizeof(cfg->font_path) - 1);
@@ -302,6 +311,19 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("aircraft", "heading_line_length"))
             cfg->heading_line_length = (float)atof(val);
 
+        else if (MATCH("aircraft", "trail_style"))
+            cfg->trail_solid = (strcmp(val, "line") == 0);
+        else if (MATCH("aircraft", "database"))
+            strncpy(cfg->aircraft_db_path, val, sizeof(cfg->aircraft_db_path) - 1);
+        else if (MATCH("aircraft", "emergency_alert"))
+            cfg->emergency_alert = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("aircraft", "altitude_legend"))
+            cfg->show_altitude_legend = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("labels", "full_label_count"))
+            cfg->label_full_count = atoi(val);
+        else if (MATCH("display", "night_mode"))
+            cfg->night_mode = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+
         else if (MATCH("font", "path"))
             strncpy(cfg->font_path, val, sizeof(cfg->font_path) - 1);
         else if (MATCH("font", "size_pt"))
@@ -343,6 +365,7 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("colours", "heading"))      parse_color(val, cfg->col_heading);
         else if (MATCH("colours", "label"))        parse_color(val, cfg->col_label);
         else if (MATCH("colours", "label_emergency")) parse_color(val, cfg->col_label_emergency);
+        else if (MATCH("colours", "night_filter")) parse_color(val, cfg->col_night_filter);
         else if (MATCH("colours", "label_bg"))     parse_color(val, cfg->col_label_bg);
         else if (MATCH("colours", "gps_marker"))   parse_color(val, cfg->col_gps_marker);
         else if (MATCH("colours", "max_range"))      parse_color(val, cfg->col_max_range);

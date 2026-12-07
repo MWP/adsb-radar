@@ -31,6 +31,7 @@ typedef struct AppState {
     LabelCache       label_cache;
     InputState       input;
     bool             ac_list_open;
+    bool             night_mode;
 
     GPSState         gps;
     SDL_Thread      *gps_thread;

@@ -22,7 +22,7 @@ void label_cache_init(LabelCache *cache);
 void label_cache_destroy(LabelCache *cache);
 
 /* Draw label for aircraft at screen position (sx, sy).
-   Content comes from cfg->label_fields; ref_lat/ref_lon feed dist/bearing.
+   Content comes from cfg->label_fields (callsign only when compact); ref_lat/ref_lon feed dist/bearing.
    Creates/updates a cached TTF_Text object as needed. */
 void render_label(LabelCache *cache,
                   TTF_Font *font,
@@ -31,7 +31,8 @@ void render_label(LabelCache *cache,
                   const Aircraft *ac,
                   float sx, float sy,
                   const Config *cfg,
-                  double ref_lat, double ref_lon);
+                  double ref_lat, double ref_lon,
+                  bool compact);
 
 /* Remove cache entries for aircraft that are no longer active. */
 void label_cache_prune(LabelCache *cache,

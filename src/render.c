@@ -350,10 +350,12 @@ static void draw_trails(AppState *app)
                 }
                 SDL_SetRenderDrawColor(app->renderer, r, g, b, alpha);
 
-                /* Dotted segment: one point every 5 px (20% duty) */
                 float dx  = sx - prev_sx, dy = sy - prev_sy;
                 float len = sqrtf(dx * dx + dy * dy);
-                if (len >= 1.0f) {
+                if (app->config.trail_solid) {
+                    SDL_RenderLine(app->renderer, prev_sx, prev_sy, sx, sy);
+                } else if (len >= 1.0f) {
+                    /* Dotted segment: one point every 5 px (20% duty) */
                     float inv = 1.0f / len;
                     float nx  = dx * inv, ny = dy * inv;
                     SDL_FPoint pts[96];
@@ -540,6 +542,15 @@ void render_list_toggle_rect(int screen_w, SDL_FRect *out)
     out->h = BTN_SZ;
 }
 
+void render_night_button_rect(int screen_w, int screen_h, bool exit_shown, SDL_FRect *out)
+{
+    (void)screen_w;
+    out->x = BTN_MARGIN + (exit_shown ? BTN_SZ + BTN_GAP : 0.0f);
+    out->y = (float)screen_h - BTN_MARGIN - BTN_SZ;
+    out->w = BTN_SZ;
+    out->h = BTN_SZ;
+}
+
 void render_exit_button_rect(int screen_w, int screen_h, SDL_FRect *out)
 {
     (void)screen_w;
@@ -597,6 +608,10 @@ static void draw_nav_buttons(AppState *app)
     };
     for (int i = 0; i < 4; i++)
         draw_button(app, &pan[i], pan_labels[i]);
+
+    SDL_FRect night;
+    render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
+    draw_button(app, &night, app->night_mode ? "DAY" : "NGT");
 
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
@@ -873,6 +888,97 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
         draw_text(app, gps_line, x, y + line_h * row, gps_r, gps_g, gps_b, 240);
 }
 
+/* Colour key for the altitude gradient, bottom-left above the buttons. */
+static void draw_altitude_legend(AppState *app)
+{
+    const float W = 160.0f, H = 8.0f;
+    const float x = 12.0f;
+    const float y = (float)app->proj.screen_h - 112.0f;
+    bool metric = app->config.units_metric;
+
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 140);
+    SDL_FRect back = { x - 6.0f, y - 5.0f, W + 62.0f, H + 34.0f };
+    SDL_RenderFillRect(app->renderer, &back);
+
+    for (int px = 0; px < (int)W; px++) {
+        float t = (float)px / (W - 1.0f);
+        Uint8 r, g, b;
+        altitude_color(t * 15000.0f / 0.3048f, &r, &g, &b);
+        SDL_SetRenderDrawColor(app->renderer, r, g, b, 255);
+        SDL_RenderLine(app->renderer, x + (float)px, y, x + (float)px, y + H);
+    }
+
+    static const char *const labels_m[]  = { "0", "5", "10", "15 km" };
+    static const char *const labels_ft[] = { "0", "15", "30", "45 kft" };
+    static const float ticks_m[]  = { 0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f };
+    static const float ticks_ft[] = { 0.0f, 0.3048f, 0.6096f, 0.9144f };
+    const char *const *labels = metric ? labels_m : labels_ft;
+    const float *ticks        = metric ? ticks_m  : ticks_ft;
+
+    for (int i = 0; i < 4; i++) {
+        int tw = 0;
+        TTF_GetStringSize(app->font, labels[i], 0, &tw, NULL);
+        float lx = x + ticks[i] * (W - 1.0f) - (i == 3 ? 0.0f : (float)tw * 0.5f);
+        if (lx < x - 2.0f) lx = x - 2.0f;
+        draw_text(app, labels[i], lx, y + H + 2.0f, 200, 220, 200, 230);
+    }
+}
+
+/* Pulsing red border and top banner while any aircraft is in emergency. */
+static void draw_emergency_alert(AppState *app, const Aircraft *snap, int count)
+{
+    if (!app->config.emergency_alert) return;
+
+    const Aircraft *first = NULL;
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        if (!snap[i].active || snap[i].fade_alpha < 0.2f) continue;
+        if (!aircraft_is_emergency(&snap[i])) continue;
+        if (!first) first = &snap[i];
+        n++;
+    }
+    if (!n) return;
+
+    float pulse = 0.5f + 0.5f * sinf((float)SDL_GetTicks() * 0.008f);
+    Uint8 a = (Uint8)(110.0f + 145.0f * pulse);
+    float sw = (float)app->proj.screen_w, sh = (float)app->proj.screen_h;
+
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(app->renderer, 255, 30, 30, a);
+    for (int i = 0; i < 5; i++) {
+        SDL_FRect r = { (float)i, (float)i, sw - 2.0f * (float)i, sh - 2.0f * (float)i };
+        SDL_RenderRect(app->renderer, &r);
+    }
+
+    char text[96];
+    snprintf(text, sizeof(text), "%s  %s", aircraft_emergency_text(first),
+             first->flight[0] ? first->flight : first->hex);
+    if (n > 1) {
+        size_t len = strlen(text);
+        snprintf(text + len, sizeof(text) - len, "  +%d", n - 1);
+    }
+
+    int tw = 0, th = 0;
+    TTF_GetStringSize(app->font, text, 0, &tw, &th);
+    SDL_FRect box = { (sw - (float)tw) * 0.5f - 12.0f, 8.0f, (float)tw + 24.0f, (float)th + 10.0f };
+    SDL_SetRenderDrawColor(app->renderer, 170, 0, 0, 235);
+    SDL_RenderFillRect(app->renderer, &box);
+    SDL_SetRenderDrawColor(app->renderer, 255, 255, 255, 255);
+    SDL_RenderRect(app->renderer, &box);
+    draw_text(app, text, box.x + 12.0f, box.y + 5.0f, 255, 255, 255, 255);
+}
+
+static void draw_night_filter(AppState *app)
+{
+    if (!app->night_mode) return;
+    const Uint8 *f = app->config.col_night_filter;
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_MOD);
+    SDL_SetRenderDrawColor(app->renderer, f[0], f[1], f[2], 255);
+    SDL_RenderFillRect(app->renderer, NULL);
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+}
+
 void render_frame(AppState *app)
 {
     /* Keep projection dimensions in sync with the actual renderer output.
@@ -1016,7 +1122,8 @@ void render_frame(AppState *app)
         }
     }
 
-    /* 7. Labels */
+    /* 7. Labels — farthest first so the nearest aircraft is drawn on top.
+       Only the nearest label_full_count aircraft get the full label. */
     double ref_lat = cfg->center_lat, ref_lon = cfg->center_lon;
     if (cfg->gps_enabled) {
         SDL_LockMutex(app->gps.gps_mutex);
@@ -1026,6 +1133,12 @@ void render_frame(AppState *app)
         }
         SDL_UnlockMutex(app->gps.gps_mutex);
     }
+
+    int    order[AIRCRAFT_MAX];
+    double lab_dist[AIRCRAFT_MAX];
+    float  lab_x[AIRCRAFT_MAX], lab_y[AIRCRAFT_MAX];
+    int    lab_n = 0;
+
     for (int i = 0; i < snap_count; i++) {
         const Aircraft *ac = &snapshot[i];
         if (!ac->has_position) continue;
@@ -1036,15 +1149,36 @@ void render_frame(AppState *app)
         float sx, sy;
         if (!geo_to_screen(&app->proj, ac->lat, ac->lon, &sx, &sy)) continue;
 
-        render_label(&app->label_cache, app->label_font, app->renderer, app->text_engine, ac,
-                     sx, sy - cfg->aircraft_dot_radius - 2.0f,
-                     cfg, ref_lat, ref_lon);
+        lab_dist[i] = dist_km(ref_lat, ref_lon, ac->lat, ac->lon);
+        lab_x[i] = sx;
+        lab_y[i] = sy;
+
+        int k = lab_n++;
+        while (k > 0 && lab_dist[order[k - 1]] < lab_dist[i]) {
+            order[k] = order[k - 1];
+            k--;
+        }
+        order[k] = i;
+    }
+
+    for (int k = 0; k < lab_n; k++) {
+        const Aircraft *ac = &snapshot[order[k]];
+        int rank = lab_n - 1 - k;   /* 0 = nearest */
+        bool compact = cfg->label_full_count > 0 &&
+                       rank >= cfg->label_full_count &&
+                       !aircraft_is_emergency(ac);
+        render_label(&app->label_cache, app->label_font, app->renderer,
+                     app->text_engine, ac,
+                     lab_x[order[k]], lab_y[order[k]] - cfg->aircraft_dot_radius - 2.0f,
+                     cfg, ref_lat, ref_lon, compact);
     }
 
     label_cache_prune(&app->label_cache, snapshot, snap_count);
 
     /* 7. Stats overlay — active = only aircraft drawn on map */
     draw_stats_overlay(app, with_pos, app->aircraft_list.total_seen);
+    if (cfg->show_altitude_legend) draw_altitude_legend(app);
+    draw_emergency_alert(app, snapshot, snap_count);
 
     /* 8. Aircraft list panel — only aircraft visible within the viewport */
     int draw_count = 0;
@@ -1060,6 +1194,9 @@ void render_frame(AppState *app)
     /* 9. Buttons (drawn on top of list panel) */
     draw_nav_buttons(app);
 
-    /* 9. Present */
+    /* 10. Night filter dims everything drawn above */
+    draw_night_filter(app);
+
+    /* 11. Present */
     SDL_RenderPresent(app->renderer);
 }

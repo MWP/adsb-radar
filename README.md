@@ -152,7 +152,7 @@ Key sections:
 
 ### Aircraft type and registration lookup
 
-Plain dump1090-fa does not send `t` (type) or `r` (registration). `assets/aircraft.db` fills them in from the ICAO address. It is built from the [tar1090-db](https://github.com/wiedehopf/tar1090-db) project and can be regenerated with:
+Plain dump1090-fa does not send `t` (type), `r` (registration) or `desc` (model). `assets/aircraft.db` fills them in, together with the year of manufacture (`year`), from the ICAO address. It is built from the [tar1090-db](https://github.com/wiedehopf/tar1090-db) project and can be regenerated with:
 
 ```bash
 python3 tools/build_aircraft_db.py

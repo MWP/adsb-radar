@@ -35,6 +35,7 @@ typedef struct {
     char    category[3];      /* emitter category e.g. "A3" */
     char    type[9];          /* ICAO type code e.g. "A320" (db-enabled feeders only) */
     char    reg[13];          /* registration (db-enabled feeders only) */
+    int     year;             /* year of manufacture, 0 if unknown (database only) */
     char    desc[33];         /* long type description (db-enabled feeders only) */
     char    emergency[16];    /* "none", "general", "lifeguard", ... */
     float   baro_rate;        /* ft/min; NaN if unknown */

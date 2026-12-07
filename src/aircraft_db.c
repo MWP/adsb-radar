@@ -7,12 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DB_MAGIC     "ADSBDB1"
-#define DB_HEADER    12
-#define DB_RECORD    20
+#define DB_MAGIC     "ADSBDB2"
+#define DB_HEADER    16
+#define DB_RECORD    28
 
 static unsigned char *g_db      = NULL;
 static uint32_t       g_count   = 0;
+static uint32_t       g_pool    = 0;   /* byte offset of the description pool */
+static uint32_t       g_pool_sz = 0;
 
 static uint32_t read_u32(const unsigned char *p)
 {
@@ -41,8 +43,10 @@ bool aircraft_db_load(const char *path)
         return false;
     }
 
-    uint32_t count = read_u32(bytes + 8);
-    if ((size - DB_HEADER) / DB_RECORD < count) {
+    uint32_t count   = read_u32(bytes + 8);
+    uint32_t pool_sz = read_u32(bytes + 12);
+    if ((size - DB_HEADER) / DB_RECORD < count ||
+        size - DB_HEADER - (size_t)count * DB_RECORD < pool_sz) {
         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                     "Aircraft database '%s' is truncated", path);
         SDL_free(data);
@@ -51,6 +55,8 @@ bool aircraft_db_load(const char *path)
 
     g_db    = bytes;
     g_count = count;
+    g_pool    = DB_HEADER + count * DB_RECORD;
+    g_pool_sz = pool_sz;
     SDL_Log("Aircraft database: %u aircraft from %s", count, path);
     return true;
 }
@@ -60,6 +66,7 @@ void aircraft_db_free(void)
     if (g_db) SDL_free(g_db);
     g_db    = NULL;
     g_count = 0;
+    g_pool = g_pool_sz = 0;
 }
 
 static void copy_field(char *dst, size_t cap, const unsigned char *src, size_t n)
@@ -72,7 +79,7 @@ static void copy_field(char *dst, size_t cap, const unsigned char *src, size_t n
 
 void aircraft_db_fill(Aircraft *ac)
 {
-    if (!g_db || (ac->type[0] && ac->reg[0])) return;
+    if (!g_db || (ac->type[0] && ac->reg[0] && ac->desc[0] && ac->year > 0)) return;
 
     char *end = NULL;
     unsigned long hex = strtoul(ac->hex, &end, 16);
@@ -86,6 +93,13 @@ void aircraft_db_fill(Aircraft *ac)
         if (key == (uint32_t)hex) {
             if (!ac->type[0]) copy_field(ac->type, sizeof(ac->type), rec + 4, 4);
             if (!ac->reg[0])  copy_field(ac->reg,  sizeof(ac->reg),  rec + 8, 12);
+            if (!ac->desc[0]) {
+                uint32_t off = read_u32(rec + 20);
+                if (off < g_pool_sz)
+                    copy_field(ac->desc, sizeof(ac->desc), g_db + g_pool + off,
+                               g_pool_sz - off);
+            }
+            if (ac->year <= 0) ac->year = (int)(rec[24] | (rec[25] << 8));
             return;
         }
         if (key < (uint32_t)hex) lo = mid + 1;

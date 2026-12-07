@@ -126,6 +126,10 @@ static bool format_field(LabelField f, const Aircraft *ac, bool metric,
         if (isnan(ac->seen)) return false;
         snprintf(out, cap, "%ds", (int)ac->seen);
         return true;
+    case LF_YEAR:
+        if (ac->year <= 0) return false;
+        snprintf(out, cap, "%d", ac->year);
+        return true;
     case LF_DIST:
     case LF_BEARING: {
         if (!ac->has_position || isnan(ref_lat) || isnan(ref_lon)) return false;

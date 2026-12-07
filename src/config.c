@@ -120,7 +120,7 @@ static void trim(char *s)
 static const char *const LABEL_FIELD_NAMES[LF_COUNT] = {
     "callsign", "hex", "type", "reg", "desc", "category", "squawk",
     "alt", "alt_geom", "vs", "gs", "ias", "tas", "mach",
-    "track", "mag", "sel_alt", "rssi", "seen", "dist", "bearing",
+    "track", "mag", "sel_alt", "rssi", "seen", "dist", "bearing", "year",
 };
 
 const char *label_field_name(LabelField f)

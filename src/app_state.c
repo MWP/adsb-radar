@@ -134,8 +134,16 @@ static bool init_ttf(AppState *app)
             "/System/Library/Fonts/Menlo.ttc",
         };
         app->label_font = NULL;
-        for (size_t i = 0; i < SDL_arraysize(candidates) && !app->label_font; i++)
-            if (candidates[i]) app->label_font = TTF_OpenFont(candidates[i], size);
+        for (size_t i = 0; i < SDL_arraysize(candidates) && !app->label_font; i++) {
+            if (!candidates[i]) continue;
+            app->label_font = TTF_OpenFont(candidates[i], size);
+            if (app->label_font)
+                SDL_Log("Label font: %s (%.1f pt, fixed width: %s)", candidates[i],
+                        size, TTF_FontIsFixedWidth(app->label_font) ? "yes" : "no");
+            else
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "Label font '%s' not usable: %s", candidates[i], SDL_GetError());
+        }
         if (!app->label_font) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                         "No monospace label font found; using main font");

@@ -70,7 +70,7 @@ void config_defaults(Config *cfg)
     cfg->col_label_emergency[2] = 60;  cfg->col_label_emergency[3] = 255;
 
     cfg->col_label_bg[0] = 0; cfg->col_label_bg[1] = 12;
-    cfg->col_label_bg[2] = 6; cfg->col_label_bg[3] = 150;
+    cfg->col_label_bg[2] = 6; cfg->col_label_bg[3] = 255;
 
     cfg->label_font_path[0]   = '\0';
     cfg->label_font_size_pt   = 0.0f;

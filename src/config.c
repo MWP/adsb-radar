@@ -1,6 +1,7 @@
 // adsb-radar — INI config file parser; populates Config struct from adsb-radar.ini
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _POSIX_C_SOURCE 200809L
 #include "config.h"
 #include <stdio.h>
 #include <stdlib.h>

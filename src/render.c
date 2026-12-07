@@ -910,7 +910,7 @@ static void draw_altitude_legend(AppState *app)
     }
 
     static const char *const labels_m[]  = { "0", "5", "10", "15 km" };
-    static const char *const labels_ft[] = { "0", "15", "30", "45 kft" };
+    static const char *const labels_ft[] = { "0", "FL150", "FL300", "FL450" };
     static const float ticks_m[]  = { 0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f };
     static const float ticks_ft[] = { 0.0f, 0.3048f, 0.6096f, 0.9144f };
     const char *const *labels = metric ? labels_m : labels_ft;

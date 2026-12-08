@@ -49,8 +49,10 @@ typedef struct {
     bool  fullscreen;
     int   kmsdrm_device_index;
     char  video_driver[32];   /* empty = SDL auto-detect; "kmsdrm", "x11", etc. */
-    bool  show_buttons;       /* show on-screen zoom/pan buttons */
+    bool  show_buttons;       /* show on-screen zoom/centre buttons */
     bool  show_exit_button;   /* show on-screen exit button (bottom-left) */
+    bool  coverage_buttons;   /* show COV / RST buttons */
+    bool  stats_details;      /* extra stats lines: active/total/max range/GPS status */
     bool  show_rssi_column;   /* show RSSI column in the aircraft list panel */
 
     /* Map layers */

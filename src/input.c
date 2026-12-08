@@ -10,7 +10,6 @@
 
 #define ZOOM_FACTOR_IN  1.15f
 #define ZOOM_FACTOR_OUT (1.0f / 1.15f)
-#define PAN_STEP        80.0f
 
 void input_init(InputState *s)
 {
@@ -109,22 +108,17 @@ static bool check_buttons(AppState *app, float x, float y,
     if (point_in_rect(x, y, &btn_in))  { projection_zoom(&app->proj, ZOOM_FACTOR_IN);  *projection_changed = true; return true; }
     if (point_in_rect(x, y, &btn_out)) { projection_zoom(&app->proj, ZOOM_FACTOR_OUT); *projection_changed = true; return true; }
 
-    SDL_FRect pan[4];
-    render_pan_button_rects(sw, sh, pan);
-    if (point_in_rect(x, y, &pan[0])) { projection_pan(&app->proj,  0.0f,     PAN_STEP); *projection_changed = true; return true; }
-    if (point_in_rect(x, y, &pan[1])) { projection_pan(&app->proj,  0.0f,    -PAN_STEP); *projection_changed = true; return true; }
-    if (point_in_rect(x, y, &pan[2])) { projection_pan(&app->proj,  PAN_STEP,  0.0f);    *projection_changed = true; return true; }
-    if (point_in_rect(x, y, &pan[3])) { projection_pan(&app->proj, -PAN_STEP,  0.0f);    *projection_changed = true; return true; }
-
     SDL_FRect night;
     render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
     if (point_in_rect(x, y, &night)) { app->night_mode = !app->night_mode; return true; }
 
-    SDL_FRect cov, rst;
-    render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
-    render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
-    if (point_in_rect(x, y, &cov)) { app->show_coverage = !app->show_coverage; return true; }
-    if (point_in_rect(x, y, &rst)) { render_reset_coverage(app); return true; }
+    if (app->config.coverage_buttons) {
+        SDL_FRect cov, rst;
+        render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
+        render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
+        if (point_in_rect(x, y, &cov)) { app->show_coverage = !app->show_coverage; return true; }
+        if (point_in_rect(x, y, &rst)) { render_reset_coverage(app); return true; }
+    }
 
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);

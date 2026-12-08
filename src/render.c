@@ -667,18 +667,6 @@ void render_zoom_button_rects(int screen_w, int screen_h,
     *btn_out = (SDL_FRect){ x, y + BTN_SZ + BTN_GAP,   BTN_SZ, BTN_SZ };
 }
 
-void render_pan_button_rects(int screen_w, int screen_h, SDL_FRect out[4])
-{
-    float zoom_x  = (float)screen_w - BTN_MARGIN - BTN_SZ;
-    float dpad_cx = zoom_x - BTN_GAP - BTN_SZ - BTN_GAP - BTN_SZ * 0.5f;
-    float dpad_cy = (float)screen_h - BTN_MARGIN - BTN_SZ - BTN_GAP * 0.5f;
-
-    out[0] = (SDL_FRect){ dpad_cx - BTN_SZ * 0.5f,            dpad_cy - BTN_GAP * 0.5f - BTN_SZ, BTN_SZ, BTN_SZ };
-    out[1] = (SDL_FRect){ dpad_cx - BTN_SZ * 0.5f,            dpad_cy + BTN_GAP * 0.5f,           BTN_SZ, BTN_SZ };
-    out[2] = (SDL_FRect){ dpad_cx - BTN_SZ * 1.5f - BTN_GAP,  dpad_cy - BTN_SZ * 0.5f,            BTN_SZ, BTN_SZ };
-    out[3] = (SDL_FRect){ dpad_cx + BTN_SZ * 0.5f + BTN_GAP,  dpad_cy - BTN_SZ * 0.5f,            BTN_SZ, BTN_SZ };
-}
-
 void render_home_button_rect(int screen_w, int screen_h, SDL_FRect *out)
 {
     out->x = (float)screen_w - BTN_MARGIN - BTN_SZ;
@@ -770,29 +758,22 @@ static void draw_nav_buttons(AppState *app)
     draw_button(app, &btn_in,  "+");
     draw_button(app, &btn_out, "\xe2\x80\x93");  /* en-dash − */
 
-    SDL_FRect pan[4];
-    render_pan_button_rects(sw, sh, pan);
-    const char *pan_labels[4] = {
-        "\xe2\x86\x91", "\xe2\x86\x93",   /* ↑ ↓ */
-        "\xe2\x86\x90", "\xe2\x86\x92",   /* ← → */
-    };
-    for (int i = 0; i < 4; i++)
-        draw_button(app, &pan[i], pan_labels[i]);
-
     SDL_FRect night;
     render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
     draw_button(app, &night, app->night_mode ? "DAY" : "NGT");
 
-    SDL_FRect cov, rst;
-    render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
-    render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
-    draw_button(app, &cov, "COV");
-    if (app->show_coverage) {
-        SDL_FRect inner = { cov.x + 3, cov.y + 3, cov.w - 6, cov.h - 6 };
-        SDL_SetRenderDrawColor(app->renderer, 80, 200, 255, 220);
-        SDL_RenderRect(app->renderer, &inner);
+    if (app->config.coverage_buttons) {
+        SDL_FRect cov, rst;
+        render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
+        render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
+        draw_button(app, &cov, "COV");
+        if (app->show_coverage) {
+            SDL_FRect inner = { cov.x + 3, cov.y + 3, cov.w - 6, cov.h - 6 };
+            SDL_SetRenderDrawColor(app->renderer, 80, 200, 255, 220);
+            SDL_RenderRect(app->renderer, &inner);
+        }
+        draw_button(app, &rst, "RST");
     }
-    draw_button(app, &rst, "RST");
 
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
@@ -998,75 +979,76 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
 {
     time_t now = time(NULL);
     struct tm *tm_info = localtime(&now);
-    char time_str[32];
-    strftime(time_str, sizeof(time_str), "%Y-%m-%d  %H:%M:%S", tm_info);
 
-    char line1[64], line2[64], line3[64], line4[64], line5[64];
-    snprintf(line1, sizeof(line1), "%s", time_str);
-    snprintf(line2, sizeof(line2), "%.4f \xc2\xb0%c  %.4f \xc2\xb0%c",
-             fabs(app->proj.center_lat),
-             app->proj.center_lat >= 0 ? 'N' : 'S',
-             fabs(app->proj.center_lon),
-             app->proj.center_lon >= 0 ? 'E' : 'W');
-    snprintf(line3, sizeof(line3), "Active: %d", active);
-    snprintf(line4, sizeof(line4), "Total seen: %d", total_seen);
+    char lines[8][64];
+    Uint8 colours[8][3];
+    int n = 0;
 
-    bool show_max = app->config.max_range_circle && app->max_range_km > 0.0;
-    if (show_max) {
-        if (app->config.units_metric)
-            snprintf(line5, sizeof(line5), "Max range: %.0f km", app->max_range_km);
-        else
-            snprintf(line5, sizeof(line5), "Max range: %.0f nm", app->max_range_km / 1.852f);
-    }
+    strftime(lines[n], sizeof(lines[n]), "%Y-%m-%d  %H:%M:%S", tm_info);
+    colours[n][0] = 150; colours[n][1] = 170; colours[n][2] = 150;
+    n++;
+    snprintf(lines[n], sizeof(lines[n]), "%.4f \xc2\xb0%c  %.4f \xc2\xb0%c",
+             fabs(app->proj.center_lat), app->proj.center_lat >= 0 ? 'N' : 'S',
+             fabs(app->proj.center_lon), app->proj.center_lon >= 0 ? 'E' : 'W');
+    colours[n][0] = 130; colours[n][1] = 155; colours[n][2] = 190;
+    n++;
 
-    float x = 12.0f;
-    float y = 12.0f;
-    float line_h = app->config.font_size_pt * 1.6f;
-    int   n_lines = 4 + (show_max ? 1 : 0);
-
-    /* GPS status line */
-    char  gps_line[48] = "";
-    Uint8 gps_r = 140, gps_g = 140, gps_b = 140;
-    bool  show_gps = app->config.gps_enabled;
-    if (show_gps) {
-        n_lines++;
-        GPSFixStatus fix;
-        SDL_LockMutex(app->gps.gps_mutex);
-        fix = app->gps.fix_status;
-        SDL_UnlockMutex(app->gps.gps_mutex);
-        switch (fix) {
-        case GPS_STATUS_FIX:
-            snprintf(gps_line, sizeof(gps_line),
-                     app->gps.lock_enabled ? "GPS: Fix (locked)" : "GPS: Fix");
-            gps_r = 0; gps_g = 220; gps_b = 80;
-            break;
-        case GPS_STATUS_NO_FIX:
-            snprintf(gps_line, sizeof(gps_line), "GPS: No fix");
-            gps_r = 220; gps_g = 180; gps_b = 0;
-            break;
-        default:
-            snprintf(gps_line, sizeof(gps_line), "GPS: No device");
-            break;
+    if (app->config.stats_details) {
+        snprintf(lines[n], sizeof(lines[n]), "Active: %d", active);
+        colours[n][0] = 150; colours[n][1] = 170; colours[n][2] = 150;
+        n++;
+        snprintf(lines[n], sizeof(lines[n]), "Total seen: %d", total_seen);
+        colours[n][0] = 130; colours[n][1] = 160; colours[n][2] = 130;
+        n++;
+        if (app->config.max_range_circle && app->max_range_km > 0.0) {
+            if (app->config.units_metric)
+                snprintf(lines[n], sizeof(lines[n]), "Max range: %.0f km", app->max_range_km);
+            else
+                snprintf(lines[n], sizeof(lines[n]), "Max range: %.0f nm", app->max_range_km / 1.852f);
+            for (int c = 0; c < 3; c++) colours[n][c] = app->config.col_max_range[c];
+            n++;
+        }
+        if (app->config.gps_enabled) {
+            GPSFixStatus fix;
+            SDL_LockMutex(app->gps.gps_mutex);
+            fix = app->gps.fix_status;
+            SDL_UnlockMutex(app->gps.gps_mutex);
+            switch (fix) {
+            case GPS_STATUS_FIX:
+                snprintf(lines[n], sizeof(lines[n]),
+                         app->gps.lock_enabled ? "GPS: Fix (locked)" : "GPS: Fix");
+                colours[n][0] = 0; colours[n][1] = 200; colours[n][2] = 80;
+                break;
+            case GPS_STATUS_NO_FIX:
+                snprintf(lines[n], sizeof(lines[n]), "GPS: No fix");
+                colours[n][0] = 200; colours[n][1] = 170; colours[n][2] = 0;
+                break;
+            default:
+                snprintf(lines[n], sizeof(lines[n]), "GPS: No device");
+                colours[n][0] = 130; colours[n][1] = 130; colours[n][2] = 130;
+                break;
+            }
+            n++;
         }
     }
 
-    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 140);
+    const float x = 12.0f, y = 10.0f;
+    const float line_h = app->config.font_size_pt * 1.6f;
+    float max_w = 0.0f;
+    for (int i = 0; i < n; i++) {
+        int tw = 0, th = 0;
+        TTF_GetStringSize(app->font, lines[i], 0, &tw, &th);
+        if ((float)tw > max_w) max_w = (float)tw;
+    }
+
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
-    SDL_FRect box = { x - 6, y - 4, 300, line_h * (float)n_lines + 12 };
+    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 70);
+    SDL_FRect box = { x - 6, y - 4, max_w + 12, line_h * (float)n + 8 };
     SDL_RenderFillRect(app->renderer, &box);
 
-    int row = 0;
-    draw_text(app, line1, x, y + line_h * row++, 200, 220, 200, 240);
-    draw_text(app, line2, x, y + line_h * row++, 180, 210, 255, 240);
-    draw_text(app, line3, x, y + line_h * row++, 200, 220, 200, 240);
-    draw_text(app, line4, x, y + line_h * row++, 160, 200, 160, 220);
-    if (show_max)
-        draw_text(app, line5, x, y + line_h * row++,
-                  app->config.col_max_range[0],
-                  app->config.col_max_range[1],
-                  app->config.col_max_range[2], 220);
-    if (show_gps)
-        draw_text(app, gps_line, x, y + line_h * row, gps_r, gps_g, gps_b, 240);
+    for (int i = 0; i < n; i++)
+        draw_text(app, lines[i], x, y + line_h * (float)i,
+                  colours[i][0], colours[i][1], colours[i][2], 170);
 }
 
 /* Colour key for the altitude gradient, bottom-left above the buttons. */

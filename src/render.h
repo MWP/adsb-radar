@@ -19,7 +19,6 @@ void draw_circle_approx(SDL_Renderer *renderer,
 
 void render_zoom_button_rects(int screen_w, int screen_h,
                                SDL_FRect *btn_in, SDL_FRect *btn_out);
-void render_pan_button_rects(int screen_w, int screen_h, SDL_FRect out[4]);
 void render_home_button_rect(int screen_w, int screen_h, SDL_FRect *out);
 void render_gps_lock_button_rect(int screen_w, int screen_h, SDL_FRect *out);
 void render_list_toggle_rect(int screen_w, SDL_FRect *out);

@@ -24,6 +24,7 @@ This software is part of a project to create a low-power, compact, standalone (o
 - **Position trails** — altitude-coloured, fading with age, up to 300 points per aircraft
 - **Configurable map layers** — up to 16 GeoJSON or ESRI Shapefile layers with per-layer colour
 - **Max-range circle** — tracks and draws the radius of the farthest aircraft seen
+- **Coverage polygon** — farthest aircraft seen in each 5° bearing sector; dips show where the antenna is blocked
 - **Aircraft list panel** — collapsible sidebar listing aircraft currently in the viewport
 - **Serial GPS** — NMEA reader thread; re-centres the map on your own position when locked
 - **Touch and mouse input** — zoom, pan, and button controls; safe on touch-only displays
@@ -218,6 +219,8 @@ On-screen buttons are shown on the right side of the display and respond to both
 | `↑` `↓` `←` `→` | Pan (directional pad) |
 | `CTR` | Reset view to configured centre |
 | `GPS` | Toggle GPS re-centring (shown only when GPS is enabled) |
+| `COV` (bottom-left, next to `NGT`) | Show/hide the coverage polygon (outlined when on) |
+| `RST` (bottom-left) | Clear max range and the coverage polygon, to compare two antenna spots |
 | Aircraft list (top-right) | Expand/collapse the aircraft sidebar |
 | `EXIT` (bottom-left) | Quit (shown only when `exit_button = true` in config) |
 

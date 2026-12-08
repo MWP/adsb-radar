@@ -8,9 +8,31 @@
 static void trail_add(TrailBuffer *tb, double lat, double lon,
                        float alt_baro, Uint64 ts_ms)
 {
+    if (d_isnan(lat) || d_isnan(lon)) return;
     tb->pts[tb->head] = (TrailPoint){ lat, lon, alt_baro, ts_ms };
     tb->head = (tb->head + 1) % MAX_TRAIL_POINTS;
     if (tb->count < MAX_TRAIL_POINTS) tb->count++;
+}
+
+bool aircraft_is_emergency(const Aircraft *ac)
+{
+    if (strcmp(ac->squawk, "7500") == 0 || strcmp(ac->squawk, "7600") == 0 ||
+        strcmp(ac->squawk, "7700") == 0)
+        return true;
+    return ac->emergency[0] && strcmp(ac->emergency, "none") != 0;
+}
+
+const char *aircraft_emergency_text(const Aircraft *ac)
+{
+    if (strcmp(ac->squawk, "7500") == 0) return "HIJACK 7500";
+    if (strcmp(ac->squawk, "7600") == 0) return "NO RADIO 7600";
+    if (strcmp(ac->squawk, "7700") == 0) return "EMERGENCY 7700";
+    if (strcmp(ac->emergency, "lifeguard") == 0) return "MEDICAL";
+    if (strcmp(ac->emergency, "minfuel") == 0)   return "MIN FUEL";
+    if (strcmp(ac->emergency, "nordo") == 0)     return "NO RADIO";
+    if (strcmp(ac->emergency, "unlawful") == 0)  return "HIJACK";
+    if (strcmp(ac->emergency, "downed") == 0)    return "DOWNED";
+    return "EMERGENCY";
 }
 
 void aircraft_list_init(AircraftList *list)

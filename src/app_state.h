@@ -13,6 +13,8 @@
 #include "input.h"
 #include "gps.h"
 
+#define COVERAGE_BINS 72   /* 5 degree sectors */
+
 typedef struct AppState {
     Config           config;
 
@@ -31,10 +33,14 @@ typedef struct AppState {
     LabelCache       label_cache;
     InputState       input;
     bool             ac_list_open;
+    bool             night_mode;
+    char             selected_hex[7]; /* aircraft with a pinned full label; empty = none */
 
     GPSState         gps;
     SDL_Thread      *gps_thread;
     double           max_range_km;   /* running max; main thread only */
+    double           bearing_range_km[COVERAGE_BINS]; /* farthest aircraft per bearing bin; 0 = none seen */
+    bool             show_coverage;  /* coverage polygon toggle */
 
     SDL_Thread      *net_thread;
     SDL_Condition   *wake_cond;

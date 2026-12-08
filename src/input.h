@@ -13,6 +13,10 @@ typedef struct {
     float        drag_last_x, drag_last_y;
     bool         drag_on_button;   /* started on a UI button — suppress pan */
 
+    /* Tap detection: a press that never moved selects the aircraft under it */
+    bool         tap_candidate;
+    float        tap_x, tap_y;
+
     bool         quit_requested;  /* set when the exit button is tapped */
 
     /* Multi-touch pinch */

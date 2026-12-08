@@ -24,6 +24,7 @@ This software is part of a project to create a low-power, compact, standalone (o
 - **Position trails** — altitude-coloured, fading with age, up to 300 points per aircraft
 - **Configurable map layers** — up to 16 GeoJSON or ESRI Shapefile layers with per-layer colour
 - **Max-range circle** — tracks and draws the radius of the farthest aircraft seen
+- **Coverage polygon** — farthest aircraft seen in each 5° bearing sector; dips show where the antenna is blocked
 - **Aircraft list panel** — collapsible sidebar listing aircraft currently in the viewport
 - **Serial GPS** — NMEA reader thread; re-centres the map on your own position when locked
 - **Touch and mouse input** — zoom, pan, and button controls; safe on touch-only displays
@@ -142,6 +143,28 @@ Key sections:
 
 ---
 
+## Aircraft labels and display options
+
+- `[labels] lines` chooses the fields on each label (callsign, type, reg, squawk, alt, vs, gs, track, dist, bearing, ...). `full_label_count` limits the full label to the nearest N aircraft.
+- Squawks 7500/7600/7700 turn the label red and trigger a pulsing border and banner (`emergency_alert`).
+- A colour key for the altitude gradient is drawn bottom-left (`altitude_legend`).
+- The `NGT`/`DAY` button (or `night_mode` and `night_filter`) dims the whole screen with a red tint.
+- `trail_style = line` draws solid fading trails instead of dotted ones; `trail_style = radar` draws discrete history dots like a real scope (one every `trail_interval_seconds`, newest brightest).
+- `dot_style = square` draws a scope-style square symbol; `altitude_color = false` colours symbols and trails like the labels instead of by altitude (the altitude legend is hidden then). A pinned aircraft gets corner brackets.
+- Labels follow the ATC data-block layout: callsign and type/wake, flight level with a climb/descent arrow plus the cleared level, then speed and squawk (`level`, `cleared`, `wake`, `typewake` fields). With `declutter = true` each label gets a leader line and is placed automatically around its aircraft; tap or click an aircraft to pin its full label.
+
+### Aircraft type and registration lookup
+
+Plain dump1090-fa does not send `t` (type), `r` (registration) or `desc` (model). `assets/aircraft.db` fills them in, together with the year of manufacture (`year`), from the ICAO address. It is built from the [tar1090-db](https://github.com/wiedehopf/tar1090-db) project and can be regenerated with:
+
+```bash
+python3 tools/build_aircraft_db.py
+```
+
+Set `[aircraft] database` to an empty value to disable the lookup.
+
+---
+
 ## Map data
 
 Two GeoJSON files are included:
@@ -196,6 +219,8 @@ On-screen buttons are shown on the right side of the display and respond to both
 | `↑` `↓` `←` `→` | Pan (directional pad) |
 | `CTR` | Reset view to configured centre |
 | `GPS` | Toggle GPS re-centring (shown only when GPS is enabled) |
+| `COV` (bottom-left, next to `NGT`) | Show/hide the coverage polygon (outlined when on) |
+| `RST` (bottom-left) | Clear max range and the coverage polygon, to compare two antenna spots |
 | Aircraft list (top-right) | Expand/collapse the aircraft sidebar |
 | `EXIT` (bottom-left) | Quit (shown only when `exit_button = true` in config) |
 

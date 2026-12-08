@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "parse_json.h"
+#include "aircraft_db.h"
 #include <cJSON.h>
 #include <string.h>
 #include <math.h>
@@ -75,7 +76,7 @@ void parse_aircraft_json(const char *json_body, AircraftList *list)
 
         double lat = get_double(ac_j, "lat");
         double lon = get_double(ac_j, "lon");
-        if (!isnan(lat) && !isnan(lon)) {
+        if (!d_isnan(lat) && !d_isnan(lon)) {
             ac.lat = lat;
             ac.lon = lon;
             ac.has_position = true;
@@ -118,6 +119,8 @@ void parse_aircraft_json(const char *json_body, AircraftList *list)
         if (!isnan(ac.mach) && (ac.mach < 0.0f || ac.mach > 3.0f)) ac.mach = NAN;
         if (!isnan(ac.track) && (ac.track < 0.0f || ac.track >= 360.0f))
             ac.track = NAN;
+
+        aircraft_db_fill(&ac);
 
         ac.last_updated_ms = SDL_GetTicks();
         ac.fade_alpha = 1.0f;

@@ -3,9 +3,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 #include <SDL3/SDL.h>
 
-#define AIRCRAFT_MAX      32 
+/* NaN/Inf test that survives -ffast-math, where isnan() is folded to false and
+   a missing value (NaN) then slips through as real data. */
+static inline bool f_isnan(float v)
+{
+    uint32_t u;
+    memcpy(&u, &v, sizeof u);
+    return (u & 0x7fffffffu) >= 0x7f800000u;
+}
+
+static inline bool d_isnan(double v)
+{
+    uint64_t u;
+    memcpy(&u, &v, sizeof u);
+    return (u & 0x7fffffffffffffffull) >= 0x7ff0000000000000ull;
+}
+
+#define AIRCRAFT_MAX      32
 #define MAX_TRAIL_POINTS  1024
 
 typedef struct {
@@ -35,6 +53,7 @@ typedef struct {
     char    category[3];      /* emitter category e.g. "A3" */
     char    type[9];          /* ICAO type code e.g. "A320" (db-enabled feeders only) */
     char    reg[13];          /* registration (db-enabled feeders only) */
+    int     year;             /* year of manufacture, 0 if unknown (database only) */
     char    desc[33];         /* long type description (db-enabled feeders only) */
     char    emergency[16];    /* "none", "general", "lifeguard", ... */
     float   baro_rate;        /* ft/min; NaN if unknown */
@@ -55,6 +74,12 @@ typedef struct {
     int          total_seen;   /* lifetime count of unique ICAO addresses */
     SDL_Mutex   *mutex;
 } AircraftList;
+
+/* True for squawk 7500/7600/7700 or any emergency flag other than "none". */
+bool aircraft_is_emergency(const Aircraft *ac);
+
+/* Short human label for an emergency ("EMERGENCY", "NO RADIO", "HIJACK", ...). */
+const char *aircraft_emergency_text(const Aircraft *ac);
 
 void aircraft_list_init(AircraftList *list);
 void aircraft_list_destroy(AircraftList *list);

@@ -19,7 +19,8 @@ typedef enum {
 typedef enum {
     LF_CALLSIGN, LF_HEX, LF_TYPE, LF_REG, LF_DESC, LF_CATEGORY, LF_SQUAWK,
     LF_ALT, LF_ALT_GEOM, LF_VS, LF_GS, LF_IAS, LF_TAS, LF_MACH,
-    LF_TRACK, LF_MAG, LF_SEL_ALT, LF_RSSI, LF_SEEN, LF_DIST, LF_BEARING,
+    LF_TRACK, LF_MAG, LF_SEL_ALT, LF_RSSI, LF_SEEN, LF_DIST, LF_BEARING, LF_YEAR,
+    LF_LEVEL, LF_CLEARED, LF_WAKE, LF_TYPEWAKE,
     LF_COUNT
 } LabelField;
 
@@ -29,7 +30,8 @@ typedef struct {
     bool          has_color;
     Uint8         color[4];          /* overrides col_map when has_color is true */
     bool          show_names;        /* draw feature name strings */
-    float         point_radius;      /* filled circle radius in px; 0 = default (3) */
+    float         point_radius;      /* circle radius in px; 0 = default (3) */
+    bool          point_ring;        /* hollow ring instead of a filled dot */
     float         name_font_size_pt; /* 0 = inherit main font size */
     int           max_names;         /* suppress all names if visible count exceeds this; 0 = unlimited */
 } MapLayerConfig;
@@ -67,6 +69,18 @@ typedef struct {
     float  trail_seconds;         /* 0 = disabled */
     float  aircraft_dot_radius;
     float  heading_line_length;
+    bool   trail_solid;           /* false = dotted trail, true = solid fading line */
+    bool   dot_square;            /* aircraft symbol: square (true) or circle */
+    bool   altitude_color;        /* colour symbol and trail by altitude; false = label colour */
+    bool   trail_radar;           /* discrete history dots, one per trail_interval_seconds */
+    float  trail_interval_seconds;
+    char   aircraft_db_path[512]; /* empty = no offline type/registration lookup */
+    bool   emergency_alert;       /* banner + pulsing border for 7500/7600/7700 */
+    bool   show_altitude_legend;
+    int    label_full_count;      /* nearest N aircraft get the full label; 0 = all */
+    bool   label_declutter;       /* leader lines + automatic label placement */
+    bool   label_halo;            /* dark outline around label text (when the box is see-through) */
+    bool   night_mode;            /* initial state of the night filter */
 
     /* Labels */
     char  font_path[512];
@@ -85,6 +99,7 @@ typedef struct {
     /* Max range circle */
     bool  max_range_circle;      /* show circle at furthest aircraft seen */
     bool  max_range_fill;        /* fill the max range circle */
+    bool  coverage_polygon;      /* initial state of the per-bearing coverage polygon */
 
     /* GPS */
     bool  gps_enabled;
@@ -100,10 +115,13 @@ typedef struct {
     Uint8 col_heading[4];
     Uint8 col_label[4];
     Uint8 col_label_emergency[4];
+    Uint8 col_night_filter[4];    /* multiplied over the whole screen in night mode */
     Uint8 col_label_bg[4];        /* label box fill; alpha 0 disables the box */
     Uint8 col_gps_marker[4];
     Uint8 col_max_range[4];
     Uint8 col_max_range_fill[4];
+    Uint8 col_coverage[4];
+    Uint8 col_coverage_fill[4];
     Uint8 col_inactive[4];        /* dot/trail/heading colour for stale aircraft */
 } Config;
 

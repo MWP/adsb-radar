@@ -47,6 +47,21 @@ void config_defaults(Config *cfg)
     cfg->trail_seconds       = 0.0f;
     cfg->aircraft_dot_radius = 5.0f;
     cfg->heading_line_length = 20.0f;
+    cfg->trail_solid         = false;
+    cfg->trail_radar         = false;
+    cfg->dot_square          = false;
+    cfg->altitude_color      = true;
+    cfg->trail_interval_seconds = 5.0f;
+    strncpy(cfg->aircraft_db_path, "assets/aircraft.db",
+            sizeof(cfg->aircraft_db_path) - 1);
+    cfg->emergency_alert       = true;
+    cfg->show_altitude_legend  = true;
+    cfg->label_full_count      = 0;
+    cfg->label_declutter       = true;
+    cfg->label_halo            = true;
+    cfg->night_mode            = false;
+    cfg->col_night_filter[0] = 255; cfg->col_night_filter[1] = 70;
+    cfg->col_night_filter[2] = 50;  cfg->col_night_filter[3] = 255;
 
     strncpy(cfg->font_path, "assets/fonts/DejaVuSans.ttf",
             sizeof(cfg->font_path) - 1);
@@ -74,12 +89,16 @@ void config_defaults(Config *cfg)
 
     cfg->label_font_path[0]   = '\0';
     cfg->label_font_size_pt   = 0.0f;
-    cfg->label_line_count     = 2;
-    cfg->label_field_count[0] = 1;
+    cfg->label_line_count     = 3;
+    cfg->label_field_count[0] = 2;
     cfg->label_fields[0][0]   = LF_CALLSIGN;
+    cfg->label_fields[0][1]   = LF_TYPEWAKE;
     cfg->label_field_count[1] = 2;
-    cfg->label_fields[1][0]   = LF_ALT;
-    cfg->label_fields[1][1]   = LF_GS;
+    cfg->label_fields[1][0]   = LF_LEVEL;
+    cfg->label_fields[1][1]   = LF_CLEARED;
+    cfg->label_field_count[2] = 2;
+    cfg->label_fields[2][0]   = LF_GS;
+    cfg->label_fields[2][1]   = LF_SQUAWK;
 
     cfg->max_range_circle       = false;
     cfg->max_range_fill         = false;
@@ -87,6 +106,11 @@ void config_defaults(Config *cfg)
     cfg->col_max_range[2]       = 0;   cfg->col_max_range[3]      = 180;
     cfg->col_max_range_fill[0]  = 255; cfg->col_max_range_fill[1] = 100;
     cfg->col_max_range_fill[2]  = 0;   cfg->col_max_range_fill[3] = 30;
+    cfg->coverage_polygon       = true;
+    cfg->col_coverage[0]        = 80;  cfg->col_coverage[1]       = 200;
+    cfg->col_coverage[2]        = 255; cfg->col_coverage[3]       = 100;
+    cfg->col_coverage_fill[0]   = 80;  cfg->col_coverage_fill[1]  = 200;
+    cfg->col_coverage_fill[2]   = 255; cfg->col_coverage_fill[3]  = 18;
     cfg->col_inactive[0] = 130; cfg->col_inactive[1] = 130;
     cfg->col_inactive[2] = 130; cfg->col_inactive[3] = 255;
 
@@ -111,7 +135,8 @@ static void trim(char *s)
 static const char *const LABEL_FIELD_NAMES[LF_COUNT] = {
     "callsign", "hex", "type", "reg", "desc", "category", "squawk",
     "alt", "alt_geom", "vs", "gs", "ias", "tas", "mach",
-    "track", "mag", "sel_alt", "rssi", "seen", "dist", "bearing",
+    "track", "mag", "sel_alt", "rssi", "seen", "dist", "bearing", "year",
+    "level", "cleared", "wake", "typewake",
 };
 
 const char *label_field_name(LabelField f)
@@ -258,6 +283,8 @@ bool config_load(Config *cfg, const char *path)
                         (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
                 } else if (strcmp(suffix, "point_radius") == 0) {
                     cfg->map_layers[idx].point_radius = (float)atof(val);
+                } else if (strcmp(suffix, "point_style") == 0) {
+                    cfg->map_layers[idx].point_ring = (strcmp(val, "ring") == 0);
                 } else if (strcmp(suffix, "name_size_pt") == 0) {
                     cfg->map_layers[idx].name_font_size_pt = (float)atof(val);
                 } else if (strcmp(suffix, "max_names") == 0) {
@@ -302,6 +329,32 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("aircraft", "heading_line_length"))
             cfg->heading_line_length = (float)atof(val);
 
+        else if (MATCH("aircraft", "trail_style"))
+        {
+            cfg->trail_solid = (strcmp(val, "line") == 0);
+            cfg->trail_radar = (strcmp(val, "radar") == 0);
+        }
+        else if (MATCH("aircraft", "dot_style"))
+            cfg->dot_square = (strcmp(val, "square") == 0);
+        else if (MATCH("aircraft", "altitude_color"))
+            cfg->altitude_color = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("aircraft", "trail_interval_seconds"))
+            cfg->trail_interval_seconds = (float)atof(val);
+        else if (MATCH("aircraft", "database"))
+            strncpy(cfg->aircraft_db_path, val, sizeof(cfg->aircraft_db_path) - 1);
+        else if (MATCH("aircraft", "emergency_alert"))
+            cfg->emergency_alert = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("aircraft", "altitude_legend"))
+            cfg->show_altitude_legend = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("labels", "full_label_count"))
+            cfg->label_full_count = atoi(val);
+        else if (MATCH("labels", "halo"))
+            cfg->label_halo = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("labels", "declutter"))
+            cfg->label_declutter = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("display", "night_mode"))
+            cfg->night_mode = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+
         else if (MATCH("font", "path"))
             strncpy(cfg->font_path, val, sizeof(cfg->font_path) - 1);
         else if (MATCH("font", "size_pt"))
@@ -326,6 +379,8 @@ bool config_load(Config *cfg, const char *path)
             cfg->max_range_circle = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("display", "max_range_fill"))
             cfg->max_range_fill = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("display", "coverage_polygon"))
+            cfg->coverage_polygon = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
 
         else if (MATCH("gps", "enabled"))
             cfg->gps_enabled = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
@@ -343,10 +398,13 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("colours", "heading"))      parse_color(val, cfg->col_heading);
         else if (MATCH("colours", "label"))        parse_color(val, cfg->col_label);
         else if (MATCH("colours", "label_emergency")) parse_color(val, cfg->col_label_emergency);
+        else if (MATCH("colours", "night_filter")) parse_color(val, cfg->col_night_filter);
         else if (MATCH("colours", "label_bg"))     parse_color(val, cfg->col_label_bg);
         else if (MATCH("colours", "gps_marker"))   parse_color(val, cfg->col_gps_marker);
         else if (MATCH("colours", "max_range"))      parse_color(val, cfg->col_max_range);
         else if (MATCH("colours", "max_range_fill")) parse_color(val, cfg->col_max_range_fill);
+        else if (MATCH("colours", "coverage"))       parse_color(val, cfg->col_coverage);
+        else if (MATCH("colours", "coverage_fill"))  parse_color(val, cfg->col_coverage_fill);
         else if (MATCH("colours", "inactive"))       parse_color(val, cfg->col_inactive);
 
 #undef MATCH

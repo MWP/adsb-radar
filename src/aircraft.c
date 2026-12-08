@@ -8,6 +8,7 @@
 static void trail_add(TrailBuffer *tb, double lat, double lon,
                        float alt_baro, Uint64 ts_ms)
 {
+    if (d_isnan(lat) || d_isnan(lon)) return;
     tb->pts[tb->head] = (TrailPoint){ lat, lon, alt_baro, ts_ms };
     tb->head = (tb->head + 1) % MAX_TRAIL_POINTS;
     if (tb->count < MAX_TRAIL_POINTS) tb->count++;

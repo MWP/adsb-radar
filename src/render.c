@@ -1172,9 +1172,9 @@ void render_frame(AppState *app)
         max_range_ref(app, &ref_lat, &ref_lon);
         for (int i = 0; i < snap_count; i++) {
             const Aircraft *ac = &snapshot[i];
-            if (!ac->has_position) continue;
+            if (!ac->has_position || d_isnan(ac->lat) || d_isnan(ac->lon)) continue;
             double d = dist_km(ref_lat, ref_lon, ac->lat, ac->lon);
-            if (d <= 0 || d >= 10000) continue;
+            if (d_isnan(d) || d <= 0 || d >= 10000) continue;
             if (d > app->max_range_km) {
                 printf("maxrange update: %f km by %i (%f,%f to %f,%f)\n", d, i, ref_lat, ref_lon, ac->lat, ac->lon);
                 app->max_range_km = d;

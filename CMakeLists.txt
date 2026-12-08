@@ -57,7 +57,12 @@ set(ENABLE_CJSON_TEST            OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(cjson)
 
-option(BUILD_READSB "Build the bundled readsb decoder (Linux only)" ON)
+if(APPLE)
+    set(_build_readsb_default OFF)
+else()
+    set(_build_readsb_default ON)
+endif()
+option(BUILD_READSB "Build the bundled readsb decoder (Linux only)" ${_build_readsb_default})
 
 # ── readsb v3.16.15 ──────────────────────────────────────────────────────────
 # Makefile project — built out-of-band via ExternalProject, no SDR hardware,

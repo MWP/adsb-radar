@@ -8,13 +8,17 @@ While designed for small-ish display use, it will also compile and run happily o
 
 The software reads live aircraft data from a [readsb](https://github.com/wiedehopf/readsb) instance (included in build), or [dump1090-fa](https://github.com/flightaware/dump1090) (or similar). An attached serial GPS unit can optionally keep the map centred on the device's current position.
 
-[![example adsb-radar image](example-sm.png)](example.png)
+![adsb-radar running on this fork, with ATC-style labels, radar trails and the on-screen buttons](docs/screenshot.webp)
+
+*This fork running on a Mac with a normal HDMI screen, using the synthetic aircraft feed described in [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio). The window is 800×480, the size this fork's default config is tuned for. The target display is a 7-inch touchscreen, the Freenove Touch Screen for Raspberry Pi 5/4 (7 inch IPS), and the software has not been run on it yet.*
 
 ---
 
 ## The Project (as a whole)
 
-This software is part of a project to create a low-power, compact, standalone (offline - no internet access), fast-startup aircraft graphical monitoring station using a [Crystalfontz CFA050A0-PI-MBCT Raspberry Pi CM4/5 display](https://www.crystalfontz.com/product/cfa050a0pimbct-5-inch-720x1280-rpi-cm4-compatible-tft), and an RTL-SDR (or similar) USB device for ADS-B radio data reception.
+This fork is being developed for a 7-inch touchscreen, the Freenove Touch Screen for Raspberry Pi 5/4 (7 inch IPS), driven by a Raspberry Pi 4 or 5. Development so far has been on a normal HDMI screen; the touch display is the next step.
+
+The original software is part of a project to create a low-power, compact, standalone (offline - no internet access), fast-startup aircraft graphical monitoring station using a [Crystalfontz CFA050A0-PI-MBCT Raspberry Pi CM4/5 display](https://www.crystalfontz.com/product/cfa050a0pimbct-5-inch-720x1280-rpi-cm4-compatible-tft), and an RTL-SDR (or similar) USB device for ADS-B radio data reception.
 
 ---
 
@@ -90,7 +94,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSDL_UNIX_CONSOLE_BUILD=ON
 cmake --build build -j$(nproc)
 ```
 
-The build produces `build/adsb-radar` and `build/readsb`. Pass `-DBUILD_READSB=OFF` to skip readsb (needed on macOS; see [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio)). Assets and the default config file are copied into the build directory automatically.
+The build produces `build/adsb-radar` and `build/readsb`. Pass `-DBUILD_READSB=OFF` to skip readsb (this is the default on macOS; see [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio)). Assets and the default config file are copied into the build directory automatically.
 
 > After adding a new `.c` source file, re-run `cmake -S . -B build` to refresh the file glob before building.
 
@@ -129,15 +133,16 @@ You can run the radar in a window on a laptop, fed by synthetic aircraft, which 
 # one-off: macOS needs cmake (Linux: your distro's cmake package)
 brew install cmake
 
-# build without the bundled readsb, which is Linux-only
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_READSB=OFF
+# readsb is Linux-only and is skipped automatically on macOS
+# (on Linux add -DBUILD_READSB=OFF to skip it too)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j8
 
 # start the fake aircraft feed and open an 800x480 window
 scripts/run-desktop.sh
 ```
 
-`scripts/run-desktop.sh` writes `build/adsb-radar-desktop.ini` (a copy of `adsb-radar.ini` set to windowed 800x480, no KMS driver, reading a fake feed), starts `tools/fake_aircraft.py`, and runs the radar from the repo root. The fake feed has 13 aircraft flying straight lines around the configured map centre, sped up 10x so trails build quickly, including one `7700` emergency. Change this with `python3 tools/fake_aircraft.py --help`.
+`scripts/run-desktop.sh` writes `build/adsb-radar-desktop.ini` (a copy of `adsb-radar.ini` set to windowed 800x480, no KMS driver, reading a fake feed), starts `tools/fake_aircraft.py`, and runs the radar from the repo root. The fake feed has 9 aircraft flying straight lines around the configured map centre, at real speed (a 450 kt aircraft crosses the default view in about 10 minutes; use `--speedup 4` to build trails faster). Aircraft leave the view and re-enter on the other side, so about 8 are on screen at any time. Add `--emergency` for a blinking `7700` aircraft; see `python3 tools/fake_aircraft.py --help` for more options.
 
 To take a screenshot on macOS, press `Cmd+Shift+4`, then `Space`, then click the window. Press `Q` or `Esc` to quit.
 

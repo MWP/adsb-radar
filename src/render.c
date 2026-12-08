@@ -130,6 +130,41 @@ static void altitude_color(float alt_ft, Uint8 *r, Uint8 *g, Uint8 *b)
     *b = (Uint8)(bv * 255.0f);
 }
 
+/* Colour for an aircraft symbol or trail point: altitude gradient, or the
+   label colour like a real scope. */
+static void track_color(const Config *cfg, float alt_ft, Uint8 *r, Uint8 *g, Uint8 *b)
+{
+    if (cfg->altitude_color) {
+        altitude_color(alt_ft, r, g, b);
+    } else {
+        *r = cfg->col_label[0];
+        *g = cfg->col_label[1];
+        *b = cfg->col_label[2];
+    }
+}
+
+/* Aircraft symbol: filled square or circle, plus a bracket when selected. */
+static void draw_symbol(SDL_Renderer *renderer, const Config *cfg,
+                        float x, float y, bool selected)
+{
+    const float r = cfg->aircraft_dot_radius;
+    if (cfg->dot_square) {
+        SDL_FRect sq = { floorf(x - r), floorf(y - r), 2.0f * r, 2.0f * r };
+        SDL_RenderFillRect(renderer, &sq);
+    } else {
+        draw_filled_circle(renderer, x, y, r);
+    }
+    if (selected) {
+        const float b = r + 5.0f, arm = 4.0f;
+        const float x0 = floorf(x - b), x1 = floorf(x + b);
+        const float y0 = floorf(y - b), y1 = floorf(y + b);
+        SDL_RenderLine(renderer, x0, y0, x0 + arm, y0); SDL_RenderLine(renderer, x0, y0, x0, y0 + arm);
+        SDL_RenderLine(renderer, x1, y0, x1 - arm, y0); SDL_RenderLine(renderer, x1, y0, x1, y0 + arm);
+        SDL_RenderLine(renderer, x0, y1, x0 + arm, y1); SDL_RenderLine(renderer, x0, y1, x0, y1 - arm);
+        SDL_RenderLine(renderer, x1, y1, x1 - arm, y1); SDL_RenderLine(renderer, x1, y1, x1, y1 - arm);
+    }
+}
+
 static void draw_range_circles(AppState *app)
 {
     float cx = (float)(app->proj.screen_w / 2);
@@ -335,7 +370,7 @@ static void draw_trail_radar(AppState *app, const Aircraft *ac, const TrailBuffe
             g = app->config.col_inactive[1];
             b = app->config.col_inactive[2];
         } else {
-            altitude_color(tp->alt_baro, &r, &g, &b);
+            track_color(&app->config, tp->alt_baro, &r, &g, &b);
         }
         SDL_SetRenderDrawColor(app->renderer, r, g, b, (Uint8)(60.0f + 195.0f * t));
 
@@ -397,7 +432,7 @@ static void draw_trails(AppState *app)
                     g = app->config.col_inactive[1];
                     b = app->config.col_inactive[2];
                 } else {
-                    altitude_color(tp->alt_baro, &r, &g, &b);
+                    track_color(&app->config, tp->alt_baro, &r, &g, &b);
                 }
                 SDL_SetRenderDrawColor(app->renderer, r, g, b, alpha);
 
@@ -1113,10 +1148,11 @@ void render_frame(AppState *app)
             dg = cfg->col_inactive[1];
             db = cfg->col_inactive[2];
         } else {
-            altitude_color(ac->alt_baro, &dr, &dg, &db);
+            track_color(cfg, ac->alt_baro, &dr, &dg, &db);
         }
         SDL_SetRenderDrawColor(app->renderer, dr, dg, db, alpha);
-        draw_filled_circle(app->renderer, sx, sy, cfg->aircraft_dot_radius);
+        draw_symbol(app->renderer, cfg, sx, sy,
+                    app->selected_hex[0] && strcmp(app->selected_hex, ac->hex) == 0);
 
         if (!f_isnan(ac->track) && ac->track >= 1.0f) {
             /* Line length proportional to ground speed;
@@ -1284,7 +1320,7 @@ void render_frame(AppState *app)
 
     /* 7. Stats overlay — active = only aircraft drawn on map */
     draw_stats_overlay(app, with_pos, app->aircraft_list.total_seen);
-    if (cfg->show_altitude_legend) draw_altitude_legend(app);
+    if (cfg->show_altitude_legend && cfg->altitude_color) draw_altitude_legend(app);
     draw_emergency_alert(app, snapshot, snap_count);
 
     /* 8. Aircraft list panel — only aircraft visible within the viewport */

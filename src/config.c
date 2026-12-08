@@ -49,6 +49,8 @@ void config_defaults(Config *cfg)
     cfg->heading_line_length = 20.0f;
     cfg->trail_solid         = false;
     cfg->trail_radar         = false;
+    cfg->dot_square          = false;
+    cfg->altitude_color      = true;
     cfg->trail_interval_seconds = 5.0f;
     strncpy(cfg->aircraft_db_path, "assets/aircraft.db",
             sizeof(cfg->aircraft_db_path) - 1);
@@ -325,6 +327,10 @@ bool config_load(Config *cfg, const char *path)
             cfg->trail_solid = (strcmp(val, "line") == 0);
             cfg->trail_radar = (strcmp(val, "radar") == 0);
         }
+        else if (MATCH("aircraft", "dot_style"))
+            cfg->dot_square = (strcmp(val, "square") == 0);
+        else if (MATCH("aircraft", "altitude_color"))
+            cfg->altitude_color = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("aircraft", "trail_interval_seconds"))
             cfg->trail_interval_seconds = (float)atof(val);
         else if (MATCH("aircraft", "database"))

@@ -149,6 +149,7 @@ Key sections:
 - A colour key for the altitude gradient is drawn bottom-left (`altitude_legend`).
 - The `NGT`/`DAY` button (or `night_mode` and `night_filter`) dims the whole screen with a red tint.
 - `trail_style = line` draws solid fading trails instead of dotted ones; `trail_style = radar` draws discrete history dots like a real scope (one every `trail_interval_seconds`, newest brightest).
+- `dot_style = square` draws a scope-style square symbol; `altitude_color = false` colours symbols and trails like the labels instead of by altitude (the altitude legend is hidden then). A pinned aircraft gets corner brackets.
 - Labels follow the ATC data-block layout: callsign and type/wake, flight level with a climb/descent arrow plus the cleared level, then speed and squawk (`level`, `cleared`, `wake`, `typewake` fields). With `declutter = true` each label gets a leader line and is placed automatically around its aircraft; tap or click an aircraft to pin its full label.
 
 ### Aircraft type and registration lookup

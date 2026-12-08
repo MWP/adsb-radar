@@ -5,6 +5,8 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 include(FetchContent)
 include(ExternalProject)
 
@@ -55,9 +57,17 @@ set(ENABLE_CJSON_TEST            OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(cjson)
 
+if(APPLE)
+    set(_build_readsb_default OFF)
+else()
+    set(_build_readsb_default ON)
+endif()
+option(BUILD_READSB "Build the bundled readsb decoder (Linux only)" ${_build_readsb_default})
+
 # ── readsb v3.16.15 ──────────────────────────────────────────────────────────
 # Makefile project — built out-of-band via ExternalProject, no SDR hardware,
 # no ncurses (DISABLE_INTERACTIVE=yes).  Requires: libzstd-dev zlib1g-dev
+if(BUILD_READSB)
 ExternalProject_Add(readsb_ext
     URL      https://github.com/wiedehopf/readsb/archive/refs/tags/v3.16.15.tar.gz
     URL_HASH SHA256=7a8c3886c6c548578e9a65f7b45a993bcd49aa52f70d5bffe1e76b4cbca9998f
@@ -68,6 +78,7 @@ ExternalProject_Add(readsb_ext
     USES_TERMINAL_DOWNLOAD TRUE
     USES_TERMINAL_BUILD    TRUE
 )
+endif()
 
 # ── Application target ───────────────────────────────────────────────────────
 file(GLOB SOURCES "src/*.c")
@@ -108,7 +119,9 @@ target_link_options(adsb-radar PRIVATE
     $<$<CONFIG:Release>:-flto=auto -O3>
 )
 
-add_dependencies(adsb-radar readsb_ext)
+if(BUILD_READSB)
+    add_dependencies(adsb-radar readsb_ext)
+endif()
 
 # ── RPi AArch64 flags (applied after target exists) ─────────────────────────
 include(cmake/rpi_flags.cmake)

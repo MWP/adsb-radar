@@ -210,31 +210,17 @@ static bool parse_color(const char *val, Uint8 out[4])
     return true;
 }
 
-bool config_load(Config *cfg, const char *path)
+/* Backward-compat state for the old source/file keys, shared across files. */
+typedef struct {
+    char          file[512];
+    MapSourceType type;
+    bool          have_layer_keys;
+} LegacyMap;
+
+static void parse_ini(Config *cfg, FILE *f, LegacyMap *legacy)
 {
-    config_defaults(cfg);
-
-    FILE *f = NULL;
-    if (path) f = fopen(path, "r");
-    if (!f)   f = fopen("adsb-radar.ini", "r");
-    if (!f) {
-        const char *home = getenv("HOME");
-        if (home) {
-            char buf[1024];
-            snprintf(buf, sizeof(buf),
-                     "%s/.config/adsb-radar/adsb-radar.ini", home);
-            f = fopen(buf, "r");
-        }
-    }
-    if (!f) return true;
-
     char line[1024];
     char section[64] = "";
-
-    /* Backward-compat temporaries for old source/file keys */
-    char   legacy_file[512] = "";
-    MapSourceType legacy_type = MAP_NONE;
-    bool   have_layer_keys = false;
 
     while (fgets(line, sizeof(line), f)) {
         char *comment = strchr(line, '#');
@@ -319,16 +305,16 @@ bool config_load(Config *cfg, const char *path)
                 strncpy(cfg->map_layers[idx].path, val,
                         sizeof(cfg->map_layers[idx].path) - 1);
                 cfg->map_layers[idx].type = detect_type(val);
-                have_layer_keys = true;
+                legacy->have_layer_keys = true;
                 if (idx >= cfg->map_layer_count)
                     cfg->map_layer_count = idx + 1;
 
             /* Backward-compat: old source / file keys */
             } else if (strcmp(key, "source") == 0) {
-                if      (strcmp(val, "geojson")   == 0) legacy_type = MAP_GEOJSON;
-                else if (strcmp(val, "shapefile") == 0) legacy_type = MAP_SHAPEFILE;
+                if      (strcmp(val, "geojson")   == 0) legacy->type = MAP_GEOJSON;
+                else if (strcmp(val, "shapefile") == 0) legacy->type = MAP_SHAPEFILE;
             } else if (strcmp(key, "file") == 0) {
-                strncpy(legacy_file, val, sizeof(legacy_file) - 1);
+                strncpy(legacy->file, val, sizeof(legacy->file) - 1);
             }
         }
 
@@ -438,13 +424,60 @@ bool config_load(Config *cfg, const char *path)
 #undef SECT
     }
 
-    fclose(f);
+}
+
+/* Loads the main ini, then applies any "<name>.local.ini" next to it and
+   ~/.config/adsb-radar/adsb-radar.local.ini on top. Keys missing from an
+   override file keep the value from the file below it. */
+bool config_load(Config *cfg, const char *path)
+{
+    config_defaults(cfg);
+
+    const char *home = getenv("HOME");
+    char user_dir[1024] = "";
+    if (home)
+        snprintf(user_dir, sizeof(user_dir), "%s/.config/adsb-radar", home);
+
+    char main_path[1024] = "";
+    FILE *f = NULL;
+    if (path && (f = fopen(path, "r")))
+        snprintf(main_path, sizeof(main_path), "%s", path);
+    if (!f && (f = fopen("adsb-radar.ini", "r")))
+        snprintf(main_path, sizeof(main_path), "%s", "adsb-radar.ini");
+    if (!f && user_dir[0]) {
+        snprintf(main_path, sizeof(main_path), "%s/adsb-radar.ini", user_dir);
+        f = fopen(main_path, "r");
+    }
+
+    LegacyMap legacy = { .type = MAP_NONE };
+    if (f) {
+        parse_ini(cfg, f, &legacy);
+        fclose(f);
+    }
+
+    char override_paths[2][1024] = { "", "" };
+    size_t len = strlen(main_path);
+    if (len > 4 && strcmp(main_path + len - 4, ".ini") == 0)
+        snprintf(override_paths[0], sizeof(override_paths[0]), "%.*s.local.ini",
+                 (int)(len - 4), main_path);
+    if (user_dir[0])
+        snprintf(override_paths[1], sizeof(override_paths[1]),
+                 "%s/adsb-radar.local.ini", user_dir);
+
+    for (int i = 0; i < 2; i++) {
+        if (!override_paths[i][0] || (i == 1 && strcmp(override_paths[0], override_paths[1]) == 0))
+            continue;
+        FILE *o = fopen(override_paths[i], "r");
+        if (!o) continue;
+        parse_ini(cfg, o, &legacy);
+        fclose(o);
+    }
 
     /* Backward compat: if old source/file keys were used and no layer_N
        keys were present, promote them to layer_0. */
-    if (!have_layer_keys && legacy_file[0] && legacy_type != MAP_NONE) {
-        cfg->map_layers[0].type = legacy_type;
-        strncpy(cfg->map_layers[0].path, legacy_file,
+    if (!legacy.have_layer_keys && legacy.file[0] && legacy.type != MAP_NONE) {
+        cfg->map_layers[0].type = legacy.type;
+        strncpy(cfg->map_layers[0].path, legacy.file,
                 sizeof(cfg->map_layers[0].path) - 1);
         cfg->map_layer_count = 1;
     }

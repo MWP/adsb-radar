@@ -203,6 +203,23 @@ The server has no authentication, so keep it on your home network.
 
 Config is loaded from `./adsb-radar.ini`, then `~/.config/adsb-radar/adsb-radar.ini`, then built-in defaults. The bundled `adsb-radar.ini` is fully commented and documents every available key.
 
+### Private overrides (e.g. your real location)
+
+Keep personal settings out of the repo with a small override file that contains only the keys you want to change. It is applied on top of the main ini, and every key you leave out keeps its value from the main ini. The app looks for, in this order (later wins):
+
+1. `adsb-radar.local.ini` next to the main ini (for `my.ini` this is `my.local.ini`)
+2. `~/.config/adsb-radar/adsb-radar.local.ini`
+
+For example, `~/.config/adsb-radar/adsb-radar.local.ini`:
+
+```ini
+[view]
+center_lat = 51.5
+center_lon = 4.5
+```
+
+`*.local.ini` is gitignored, and the file in `~/.config` lives outside the repo and survives rebuilds and `git pull`.
+
 Key sections:
 
 | Section | Purpose |

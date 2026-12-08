@@ -239,8 +239,13 @@ static void parse_ini(Config *cfg, FILE *f, LegacyMap *legacy)
         }
 
         char key[256] = "", val[512] = "";
-        if (sscanf(line, " %255[^=] = %511[^\n]", key, val) < 2) continue;
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        snprintf(key, sizeof(key), "%s", line);
+        snprintf(val, sizeof(val), "%s", eq + 1);
         trim(key); trim(val);
+        if (!key[0]) continue;
 
 #define MATCH(s, k) (strcmp(section, s) == 0 && strcmp(key, k) == 0)
 #define SECT(s)      (strcmp(section, s) == 0)

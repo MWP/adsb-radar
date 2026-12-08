@@ -8,7 +8,11 @@ While designed for small-ish display use, it will also compile and run happily o
 
 The software reads live aircraft data from a [readsb](https://github.com/wiedehopf/readsb) instance (included in build), or [dump1090-fa](https://github.com/flightaware/dump1090) (or similar). An attached serial GPS unit can optionally keep the map centred on the device's current position.
 
-*This fork's default config is tuned for an 800×480 window. The target display is a 7-inch touchscreen, the Freenove Touch Screen for Raspberry Pi 5/4 (7 inch IPS), and the software has not been run on it yet. To see it without a radio, use the synthetic aircraft feed described in [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio).*
+![adsb-radar overview: ATC-style labels with leader lines, trails, range rings and airport runways around Amsterdam Schiphol](docs/screenshot-overview.webp)
+
+![adsb-radar during a 7700 emergency: red label, banner and pulsing border](docs/screenshot-emergency.webp)
+
+*Both screenshots are this fork running on a Mac with the synthetic aircraft feed, centred on Amsterdam Schiphol. This fork's default config is tuned for an 800×480 window. The target display is a 7-inch touchscreen, the Freenove Touch Screen for Raspberry Pi 5/4 (7 inch IPS), and the software has not been run on it yet. To see it without a radio, use the synthetic aircraft feed described in [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio).*
 
 ---
 
@@ -198,6 +202,23 @@ The server has no authentication, so keep it on your home network.
 ## Configuration
 
 Config is loaded from `./adsb-radar.ini`, then `~/.config/adsb-radar/adsb-radar.ini`, then built-in defaults. The bundled `adsb-radar.ini` is fully commented and documents every available key.
+
+### Private overrides (e.g. your real location)
+
+Keep personal settings out of the repo with a small override file that contains only the keys you want to change. It is applied on top of the main ini, and every key you leave out keeps its value from the main ini. The app looks for, in this order (later wins):
+
+1. `adsb-radar.local.ini` next to the main ini (for `my.ini` this is `my.local.ini`)
+2. `~/.config/adsb-radar/adsb-radar.local.ini`
+
+For example, `~/.config/adsb-radar/adsb-radar.local.ini`:
+
+```ini
+[view]
+center_lat = 51.5
+center_lon = 4.5
+```
+
+`*.local.ini` is gitignored, and the file in `~/.config` lives outside the repo and survives rebuilds and `git pull`.
 
 Key sections:
 

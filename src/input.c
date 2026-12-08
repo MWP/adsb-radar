@@ -120,6 +120,12 @@ static bool check_buttons(AppState *app, float x, float y,
     render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
     if (point_in_rect(x, y, &night)) { app->night_mode = !app->night_mode; return true; }
 
+    SDL_FRect cov, rst;
+    render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
+    render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
+    if (point_in_rect(x, y, &cov)) { app->show_coverage = !app->show_coverage; return true; }
+    if (point_in_rect(x, y, &rst)) { render_reset_coverage(app); return true; }
+
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
     if (point_in_rect(x, y, &home)) { projection_reset(&app->proj); *projection_changed = true; return true; }

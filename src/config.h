@@ -30,7 +30,8 @@ typedef struct {
     bool          has_color;
     Uint8         color[4];          /* overrides col_map when has_color is true */
     bool          show_names;        /* draw feature name strings */
-    float         point_radius;      /* filled circle radius in px; 0 = default (3) */
+    float         point_radius;      /* circle radius in px; 0 = default (3) */
+    bool          point_ring;        /* hollow ring instead of a filled dot */
     float         name_font_size_pt; /* 0 = inherit main font size */
     int           max_names;         /* suppress all names if visible count exceeds this; 0 = unlimited */
 } MapLayerConfig;
@@ -98,6 +99,7 @@ typedef struct {
     /* Max range circle */
     bool  max_range_circle;      /* show circle at furthest aircraft seen */
     bool  max_range_fill;        /* fill the max range circle */
+    bool  coverage_polygon;      /* initial state of the per-bearing coverage polygon */
 
     /* GPS */
     bool  gps_enabled;
@@ -118,6 +120,8 @@ typedef struct {
     Uint8 col_gps_marker[4];
     Uint8 col_max_range[4];
     Uint8 col_max_range_fill[4];
+    Uint8 col_coverage[4];
+    Uint8 col_coverage_fill[4];
     Uint8 col_inactive[4];        /* dot/trail/heading colour for stale aircraft */
 } Config;
 

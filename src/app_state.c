@@ -252,6 +252,8 @@ bool app_state_init(AppState *app, int argc, char **argv)
     aircraft_db_load(app->config.aircraft_db_path);
     input_init(&app->input);
     app->max_range_km = 0;
+    memset(app->bearing_range_km, 0, sizeof(app->bearing_range_km));
+    app->show_coverage = app->config.coverage_polygon;
 
     /* GPS state */
     memset(&app->gps, 0, sizeof(app->gps));

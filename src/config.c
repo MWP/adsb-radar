@@ -106,6 +106,11 @@ void config_defaults(Config *cfg)
     cfg->col_max_range[2]       = 0;   cfg->col_max_range[3]      = 180;
     cfg->col_max_range_fill[0]  = 255; cfg->col_max_range_fill[1] = 100;
     cfg->col_max_range_fill[2]  = 0;   cfg->col_max_range_fill[3] = 30;
+    cfg->coverage_polygon       = true;
+    cfg->col_coverage[0]        = 80;  cfg->col_coverage[1]       = 200;
+    cfg->col_coverage[2]        = 255; cfg->col_coverage[3]       = 220;
+    cfg->col_coverage_fill[0]   = 80;  cfg->col_coverage_fill[1]  = 200;
+    cfg->col_coverage_fill[2]   = 255; cfg->col_coverage_fill[3]  = 40;
     cfg->col_inactive[0] = 130; cfg->col_inactive[1] = 130;
     cfg->col_inactive[2] = 130; cfg->col_inactive[3] = 255;
 
@@ -278,6 +283,8 @@ bool config_load(Config *cfg, const char *path)
                         (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
                 } else if (strcmp(suffix, "point_radius") == 0) {
                     cfg->map_layers[idx].point_radius = (float)atof(val);
+                } else if (strcmp(suffix, "point_style") == 0) {
+                    cfg->map_layers[idx].point_ring = (strcmp(val, "ring") == 0);
                 } else if (strcmp(suffix, "name_size_pt") == 0) {
                     cfg->map_layers[idx].name_font_size_pt = (float)atof(val);
                 } else if (strcmp(suffix, "max_names") == 0) {
@@ -372,6 +379,8 @@ bool config_load(Config *cfg, const char *path)
             cfg->max_range_circle = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("display", "max_range_fill"))
             cfg->max_range_fill = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("display", "coverage_polygon"))
+            cfg->coverage_polygon = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
 
         else if (MATCH("gps", "enabled"))
             cfg->gps_enabled = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
@@ -394,6 +403,8 @@ bool config_load(Config *cfg, const char *path)
         else if (MATCH("colours", "gps_marker"))   parse_color(val, cfg->col_gps_marker);
         else if (MATCH("colours", "max_range"))      parse_color(val, cfg->col_max_range);
         else if (MATCH("colours", "max_range_fill")) parse_color(val, cfg->col_max_range_fill);
+        else if (MATCH("colours", "coverage"))       parse_color(val, cfg->col_coverage);
+        else if (MATCH("colours", "coverage_fill"))  parse_color(val, cfg->col_coverage_fill);
         else if (MATCH("colours", "inactive"))       parse_color(val, cfg->col_inactive);
 
 #undef MATCH

@@ -334,6 +334,65 @@ static void draw_max_range_circle(AppState *app)
         draw_circle_approx(app->renderer, rx, ry, r_px, 128);
 }
 
+/* Bearing sector (0..COVERAGE_BINS-1) of a point as seen from the reference. */
+static int coverage_bin(double ref_lat, double ref_lon, double lat, double lon)
+{
+    double north = lat - ref_lat;
+    double east  = (lon - ref_lon) * cos((ref_lat + lat) * 0.5 * M_PI / 180.0);
+    double brg   = atan2(east, north);
+    if (brg < 0.0) brg += 2.0 * M_PI;
+    int bin = (int)(brg * COVERAGE_BINS / (2.0 * M_PI));
+    return bin >= COVERAGE_BINS ? COVERAGE_BINS - 1 : bin;
+}
+
+/* Polygon through the farthest aircraft seen in each bearing sector.  Sectors
+   with no aircraft collapse to the centre, so dips mark blocked directions. */
+static void draw_coverage_polygon(AppState *app)
+{
+    if (!app->show_coverage) return;
+
+    double ref_lat, ref_lon;
+    max_range_ref(app, &ref_lat, &ref_lon);
+
+    float cx, cy;
+    if (!geo_to_screen(&app->proj, ref_lat, ref_lon, &cx, &cy)) return;
+
+    const float px_per_km = km_to_px_at(&app->proj, 1.0, ref_lat);
+    SDL_FPoint pts[COVERAGE_BINS + 1];
+    bool any = false;
+    for (int i = 0; i < COVERAGE_BINS; i++) {
+        double d = app->bearing_range_km[i];
+        if (d > 0.0) any = true;
+        double brg = (i + 0.5) * 2.0 * M_PI / COVERAGE_BINS;
+        float r = (float)d * px_per_km;
+        pts[i] = (SDL_FPoint){ cx + r * (float)sin(brg), cy - r * (float)cos(brg) };
+    }
+    if (!any) return;
+    pts[COVERAGE_BINS] = pts[0];
+
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+
+    const Uint8 *f = app->config.col_coverage_fill;
+    SDL_FColor fill = { f[0] / 255.0f, f[1] / 255.0f, f[2] / 255.0f, f[3] / 255.0f };
+    SDL_Vertex verts[COVERAGE_BINS * 3];
+    for (int i = 0; i < COVERAGE_BINS; i++) {
+        verts[i * 3 + 0] = (SDL_Vertex){ { cx, cy },           fill, { 0, 0 } };
+        verts[i * 3 + 1] = (SDL_Vertex){ pts[i],               fill, { 0, 0 } };
+        verts[i * 3 + 2] = (SDL_Vertex){ pts[i + 1],           fill, { 0, 0 } };
+    }
+    SDL_RenderGeometry(app->renderer, NULL, verts, COVERAGE_BINS * 3, NULL, 0);
+
+    const Uint8 *c = app->config.col_coverage;
+    SDL_SetRenderDrawColor(app->renderer, c[0], c[1], c[2], c[3]);
+    SDL_RenderLines(app->renderer, pts, COVERAGE_BINS + 1);
+}
+
+void render_reset_coverage(AppState *app)
+{
+    app->max_range_km = 0.0;
+    memset(app->bearing_range_km, 0, sizeof(app->bearing_range_km));
+}
+
 /* Radar-style history: one small square per trail_interval_seconds, brightest
    and largest for the newest, fading with age.  Points are bucketed on absolute
    time so the dots stay put instead of sliding as the clock advances. */
@@ -529,7 +588,10 @@ static void draw_map_layer(SDL_Renderer *renderer,
 
     for (int i = 0; i < geo->npts; i++) {
         if (geo->pt_xs[i] < -9000.0f) continue;
-        draw_filled_circle(renderer, geo->pt_xs[i], geo->pt_ys[i], radius);
+        if (lc->point_ring)
+            draw_circle_approx(renderer, geo->pt_xs[i], geo->pt_ys[i], radius, 16);
+        else
+            draw_filled_circle(renderer, geo->pt_xs[i], geo->pt_ys[i], radius);
         if (name_font && geo->pt_names && geo->pt_names[i]) {
             TTF_Text *t = TTF_CreateText(engine, name_font, geo->pt_names[i], 0);
             if (t) {
@@ -637,6 +699,15 @@ void render_night_button_rect(int screen_w, int screen_h, bool exit_shown, SDL_F
     out->h = BTN_SZ;
 }
 
+/* Slot 0 = night, 1 = coverage toggle, 2 = coverage reset, left to right. */
+void render_bottom_button_rect(int slot, int screen_h, bool exit_shown, SDL_FRect *out)
+{
+    out->x = BTN_MARGIN + ((exit_shown ? 1.0f : 0.0f) + (float)slot) * (BTN_SZ + BTN_GAP);
+    out->y = (float)screen_h - BTN_MARGIN - BTN_SZ;
+    out->w = BTN_SZ;
+    out->h = BTN_SZ;
+}
+
 void render_exit_button_rect(int screen_w, int screen_h, SDL_FRect *out)
 {
     (void)screen_w;
@@ -698,6 +769,17 @@ static void draw_nav_buttons(AppState *app)
     SDL_FRect night;
     render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
     draw_button(app, &night, app->night_mode ? "DAY" : "NGT");
+
+    SDL_FRect cov, rst;
+    render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
+    render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
+    draw_button(app, &cov, "COV");
+    if (app->show_coverage) {
+        SDL_FRect inner = { cov.x + 3, cov.y + 3, cov.w - 6, cov.h - 6 };
+        SDL_SetRenderDrawColor(app->renderer, 80, 200, 255, 220);
+        SDL_RenderRect(app->renderer, &inner);
+    }
+    draw_button(app, &rst, "RST");
 
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
@@ -1085,18 +1167,21 @@ void render_frame(AppState *app)
     SDL_UnlockMutex(app->aircraft_list.mutex);
     
     /* Update running max-seen-distance (km) from every aircraft with a position. */
-    if (cfg->max_range_circle) {
+    {
         double ref_lat, ref_lon;
         max_range_ref(app, &ref_lat, &ref_lon);
         for (int i = 0; i < snap_count; i++) {
             const Aircraft *ac = &snapshot[i];
             if (!ac->has_position) continue;
             double d = dist_km(ref_lat, ref_lon, ac->lat, ac->lon);
-            if ((d > 0) && (d < 10000) && (d > app->max_range_km))
-            {
+            if (d <= 0 || d >= 10000) continue;
+            if (d > app->max_range_km) {
                 printf("maxrange update: %f km by %i (%f,%f to %f,%f)\n", d, i, ref_lat, ref_lon, ac->lat, ac->lon);
                 app->max_range_km = d;
             }
+            int bin = coverage_bin(ref_lat, ref_lon, ac->lat, ac->lon);
+            if (d > app->bearing_range_km[bin])
+                app->bearing_range_km[bin] = d;
         }
     }
     
@@ -1116,6 +1201,7 @@ void render_frame(AppState *app)
     draw_crosshair(app);
     draw_range_circles(app);
     draw_max_range_circle(app);
+    draw_coverage_polygon(app);
     draw_center_marker(app);
 
     /* 4. Trails (drawn under their own lock, before dots) */

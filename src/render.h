@@ -24,4 +24,6 @@ void render_home_button_rect(int screen_w, int screen_h, SDL_FRect *out);
 void render_gps_lock_button_rect(int screen_w, int screen_h, SDL_FRect *out);
 void render_list_toggle_rect(int screen_w, SDL_FRect *out);
 void render_exit_button_rect(int screen_w, int screen_h, SDL_FRect *out);
+void render_bottom_button_rect(int slot, int screen_h, bool exit_shown, SDL_FRect *out);
+void render_reset_coverage(struct AppState *app);
 void render_night_button_rect(int screen_w, int screen_h, bool exit_shown, SDL_FRect *out);

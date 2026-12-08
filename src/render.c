@@ -1092,30 +1092,7 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
         strftime(clock_text, sizeof(clock_text), "%H:%M", tm_info);
 
     const float line_h = app->config.font_size_pt * 1.6f;
-    float detail_w = 0.0f;
-    for (int i = 0; i < n; i++) {
-        int tw = 0, th = 0;
-        TTF_GetStringSize(app->font, lines[i], 0, &tw, &th);
-        if ((float)tw > detail_w) detail_w = (float)tw;
-    }
-
-    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
     float detail_top = clock_r.y + clock_r.h + 8.0f;
-    float box_w = SDL_max(clock_r.w, detail_w + 12.0f);
-    float box_h = clock_r.h + (n ? 8.0f + line_h * (float)n + 4.0f : 0.0f);
-    SDL_FRect box = { clock_r.x, clock_r.y, box_w, box_h };
-    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 115);
-    SDL_RenderFillRect(app->renderer, &box);
-    SDL_SetRenderDrawColor(app->renderer, clock_col[0], clock_col[1], clock_col[2], 90);
-    SDL_RenderRect(app->renderer, &box);
-
-    draw_text(app, "LOCAL TIME", x, y + 2.0f,
-              clock_col[0], clock_col[1], clock_col[2], 180);
-    int hint_w = 0;
-    TTF_GetStringSize(app->font, "TAP TO CYCLE", 0, &hint_w, NULL);
-    draw_text(app, "TAP TO CYCLE", x + clock_r.w - (float)hint_w - 6.0f,
-              y + 2.0f, clock_col[0], clock_col[1], clock_col[2], 130);
-
     if (app->clock_mode == CLOCK_MODE_FACE) {
         draw_clock_face(app, tm_info);
     } else {
@@ -1123,7 +1100,7 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
         TTF_GetStringSize(app->clock_font, clock_text, 0, &tw, &th);
         draw_text_f(app, app->clock_font, clock_text,
                     x + (clock_r.w - (float)tw) * 0.5f,
-                    y + 24.0f, clock_col[0], clock_col[1], clock_col[2], 245);
+                    y + 4.0f, clock_col[0], clock_col[1], clock_col[2], 185);
     }
 
     for (int i = 0; i < n; i++) {

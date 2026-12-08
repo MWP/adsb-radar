@@ -120,7 +120,7 @@ static bool init_ttf(AppState *app)
 
     /* Oversized monospace digits keep the clock legible from across a room. */
     {
-        float size = fmaxf(32.0f, fminf(72.0f, app->config.font_size_pt * 4.0f));
+        float size = fmaxf(30.0f, fminf(64.0f, app->config.font_size_pt * 3.5f));
         const char *candidates[] = {
             "assets/fonts/DejaVuSansMono.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",

@@ -725,12 +725,7 @@ void render_clock_occupied_rect(AppState *app, SDL_FRect *out)
 
     int text_w = 0, text_h = 0;
     TTF_GetStringSize(app->clock_font, text, 0, &text_w, &text_h);
-    SDL_FRect toggle;
-    render_clock_toggle_rect(app, &toggle);
-    float x = 12.0f;
-    if (app->clock_mode == CLOCK_MODE_SECONDS)
-        x += (toggle.w - (float)text_w) * 0.5f;
-    *out = (SDL_FRect){ x - 6.0f, 4.0f, (float)text_w + 12.0f,
+    *out = (SDL_FRect){ 6.0f, 4.0f, (float)text_w + 12.0f,
                         (float)text_h + 12.0f };
 }
 
@@ -1125,12 +1120,8 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
     if (app->clock_mode == CLOCK_MODE_FACE) {
         draw_clock_face(app, tm_info);
     } else {
-        int tw = 0, th = 0;
-        TTF_GetStringSize(app->clock_font, clock_text, 0, &tw, &th);
-        bool no_seconds = app->clock_mode == CLOCK_MODE_MINUTES;
         draw_text_f(app, app->clock_font, clock_text,
-                    no_seconds ? x : x + (clock_r.w - (float)tw) * 0.5f,
-                    no_seconds ? y : y + 4.0f,
+                    x, y,
                     clock_col[0], clock_col[1], clock_col[2], 185);
     }
 

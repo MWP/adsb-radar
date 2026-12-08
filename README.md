@@ -8,7 +8,11 @@ While designed for small-ish display use, it will also compile and run happily o
 
 The software reads live aircraft data from a [readsb](https://github.com/wiedehopf/readsb) instance (included in build), or [dump1090-fa](https://github.com/flightaware/dump1090) (or similar). An attached serial GPS unit can optionally keep the map centred on the device's current position.
 
-*This fork's default config is tuned for an 800×480 window. The target display is a 7-inch touchscreen, the Freenove Touch Screen for Raspberry Pi 5/4 (7 inch IPS), and the software has not been run on it yet. To see it without a radio, use the synthetic aircraft feed described in [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio).*
+![adsb-radar overview: ATC-style labels with leader lines, trails, range rings and airport runways around Amsterdam Schiphol](docs/screenshot-overview.webp)
+
+![adsb-radar during a 7700 emergency: red label, banner and pulsing border](docs/screenshot-emergency.webp)
+
+*Both screenshots are this fork running on a Mac with the synthetic aircraft feed, centred on Amsterdam Schiphol. This fork's default config is tuned for an 800×480 window. The target display is a 7-inch touchscreen, the Freenove Touch Screen for Raspberry Pi 5/4 (7 inch IPS), and the software has not been run on it yet. To see it without a radio, use the synthetic aircraft feed described in [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio).*
 
 ---
 

@@ -90,58 +90,58 @@ static bool format_field(LabelField f, const Aircraft *ac, bool metric,
     case LF_CATEGORY: if (!ac->category[0]) return false; snprintf(out, cap, "%s", ac->category); return true;
     case LF_SQUAWK:   if (!ac->squawk[0])   return false; snprintf(out, cap, "SQ%s", ac->squawk); return true;
     case LF_ALT:
-        if (isnan(ac->alt_baro) || ac->alt_baro <= -9999.0f) return false;
+        if (f_isnan(ac->alt_baro) || ac->alt_baro <= -9999.0f) return false;
         if (metric) snprintf(out, cap, "%dm",  (int)(ac->alt_baro * 0.3048f));
         else        snprintf(out, cap, "%dft", (int)ac->alt_baro);
         return true;
     case LF_ALT_GEOM:
-        if (isnan(ac->alt_geom)) return false;
+        if (f_isnan(ac->alt_geom)) return false;
         if (metric) snprintf(out, cap, "G%dm",  (int)(ac->alt_geom * 0.3048f));
         else        snprintf(out, cap, "G%dft", (int)ac->alt_geom);
         return true;
     case LF_VS:
-        if (isnan(ac->baro_rate)) return false;
+        if (f_isnan(ac->baro_rate)) return false;
         if (metric) snprintf(out, cap, "%+.1fm/s", ac->baro_rate * 0.3048f / 60.0f);
         else        snprintf(out, cap, "%+dfpm", (int)ac->baro_rate);
         return true;
     case LF_GS:
-        if (isnan(ac->gs) || ac->gs < 0.0f) return false;
+        if (f_isnan(ac->gs) || ac->gs < 0.0f) return false;
         if (metric) snprintf(out, cap, "%dkm/h", (int)(ac->gs * 1.852f));
         else        snprintf(out, cap, "%dkt",   (int)ac->gs);
         return true;
     case LF_IAS:
-        if (isnan(ac->ias)) return false;
+        if (f_isnan(ac->ias)) return false;
         if (metric) snprintf(out, cap, "I%dkm/h", (int)(ac->ias * 1.852f));
         else        snprintf(out, cap, "I%dkt",   (int)ac->ias);
         return true;
     case LF_TAS:
-        if (isnan(ac->tas)) return false;
+        if (f_isnan(ac->tas)) return false;
         if (metric) snprintf(out, cap, "T%dkm/h", (int)(ac->tas * 1.852f));
         else        snprintf(out, cap, "T%dkt",   (int)ac->tas);
         return true;
     case LF_MACH:
-        if (isnan(ac->mach)) return false;
+        if (f_isnan(ac->mach)) return false;
         snprintf(out, cap, "M%.2f", ac->mach);
         return true;
     case LF_TRACK:
-        if (isnan(ac->track)) return false;
+        if (f_isnan(ac->track)) return false;
         snprintf(out, cap, "%03d\xC2\xB0", (int)ac->track);
         return true;
     case LF_MAG:
-        if (isnan(ac->mag_heading)) return false;
+        if (f_isnan(ac->mag_heading)) return false;
         snprintf(out, cap, "M%03d\xC2\xB0", (int)ac->mag_heading);
         return true;
     case LF_SEL_ALT:
-        if (isnan(ac->nav_alt)) return false;
+        if (f_isnan(ac->nav_alt)) return false;
         if (metric) snprintf(out, cap, "SEL%dm",  (int)(ac->nav_alt * 0.3048f));
         else        snprintf(out, cap, "SEL%dft", (int)ac->nav_alt);
         return true;
     case LF_RSSI:
-        if (isnan(ac->rssi)) return false;
+        if (f_isnan(ac->rssi)) return false;
         snprintf(out, cap, "%ddB", (int)ac->rssi);
         return true;
     case LF_SEEN:
-        if (isnan(ac->seen)) return false;
+        if (f_isnan(ac->seen)) return false;
         snprintf(out, cap, "%ds", (int)ac->seen);
         return true;
     case LF_YEAR:
@@ -160,12 +160,12 @@ static bool format_field(LabelField f, const Aircraft *ac, bool metric,
     }
 
     case LF_LEVEL: {
-        if (isnan(ac->alt_baro) || ac->alt_baro <= -9999.0f) return false;
+        if (f_isnan(ac->alt_baro) || ac->alt_baro <= -9999.0f) return false;
         int lvl = metric ? (int)lroundf(ac->alt_baro * 0.3048f / 10.0f)
                          : (int)lroundf(ac->alt_baro / 100.0f);
         if (lvl < 0) lvl = 0;
         const char *trend = " ";
-        if (!isnan(ac->baro_rate)) {
+        if (!f_isnan(ac->baro_rate)) {
             if (ac->baro_rate >  TREND_FPM) trend = "\xE2\x86\x91";
             if (ac->baro_rate < -TREND_FPM) trend = "\xE2\x86\x93";
         }
@@ -173,7 +173,7 @@ static bool format_field(LabelField f, const Aircraft *ac, bool metric,
         return true;
     }
     case LF_CLEARED: {
-        if (isnan(ac->nav_alt)) return false;
+        if (f_isnan(ac->nav_alt)) return false;
         int lvl = metric ? (int)lroundf(ac->nav_alt * 0.3048f / 10.0f)
                          : (int)lroundf(ac->nav_alt / 100.0f);
         if (lvl < 0) lvl = 0;
@@ -318,8 +318,10 @@ void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
     for (int i = 0; i < n; i++) {
         LabelItem *it = &items[i];
         int   best_slot  = 0;
-        float best_score = 1e30f;
+        float best_score = 0.0f;
+        bool  have_best  = false;
         SDL_FRect best_box = { 0, 0, it->w, it->h };
+        slot_origin(0, it->dot_x, it->dot_y, it->w, it->h, gap, &best_box.x, &best_box.y);
 
         for (int s = 0; s < slots; s++) {
             SDL_FRect box = { 0, 0, it->w, it->h };
@@ -344,7 +346,9 @@ void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
                     score += 150.0f;
             }
 
-            if (score < best_score) {
+            /* !(a >= b) rather than a < b: a NaN score must not leave the box unplaced */
+            if (!have_best || !(score >= best_score)) {
+                have_best  = true;
                 best_score = score;
                 best_slot  = s;
                 best_box   = box;
@@ -381,6 +385,11 @@ void label_draw(const LabelItem *item,
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
+    const float lim = 1.0e5f;
+    bool sane = fabsf(box->x) < lim && fabsf(box->y) < lim &&
+                fabsf(item->dot_x) < lim && fabsf(item->dot_y) < lim;
+    if (!sane) return;
+
     if (cfg->label_declutter) {
         float px = fminf(fmaxf(item->dot_x, box->x), box->x + box->w);
         float py = fminf(fmaxf(item->dot_y, box->y), box->y + box->h);
@@ -399,17 +408,27 @@ void label_draw(const LabelItem *item,
                                cfg->col_label_bg[2],
                                (Uint8)(ac->fade_alpha * (float)cfg->col_label_bg[3]));
         SDL_RenderFillRect(renderer, box);
-        Uint8 border = selected ? alpha : (Uint8)(alpha / 3);
-        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], border);
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], (Uint8)(alpha / 3));
         SDL_RenderRect(renderer, box);
-        if (selected) {
-            SDL_FRect inner = { box->x + 1.0f, box->y + 1.0f, box->w - 2.0f, box->h - 2.0f };
-            SDL_RenderRect(renderer, &inner);
-        }
+    }
+    if (selected) {
+        SDL_FRect inner = { box->x + 1.0f, box->y + 1.0f, box->w - 2.0f, box->h - 2.0f };
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], alpha);
+        SDL_RenderRect(renderer, box);
+        SDL_RenderRect(renderer, &inner);
     }
 
+    float tx = box->x + LABEL_PAD, ty = box->y + LABEL_PAD;
+    if (cfg->label_halo && cfg->col_label_bg[3] < 255) {
+        const Uint8 *bg = cfg->col_background;
+        TTF_SetTextColor(entry->text, bg[0], bg[1], bg[2], (Uint8)(fade * 230.0f));
+        TTF_DrawRendererText(entry->text, tx - 1.0f, ty);
+        TTF_DrawRendererText(entry->text, tx + 1.0f, ty);
+        TTF_DrawRendererText(entry->text, tx, ty - 1.0f);
+        TTF_DrawRendererText(entry->text, tx, ty + 1.0f);
+    }
     TTF_SetTextColor(entry->text, c[0], c[1], c[2], alpha);
-    TTF_DrawRendererText(entry->text, box->x + LABEL_PAD, box->y + LABEL_PAD);
+    TTF_DrawRendererText(entry->text, tx, ty);
 }
 
 bool label_hit_test(const LabelCache *cache, float x, float y, char hex_out[7])

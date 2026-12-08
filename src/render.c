@@ -104,7 +104,7 @@ static void draw_crosshair(AppState *app)
    Uses HSV with hue sweeping 0°→270° across [0, 15000 m]. */
 static void altitude_color(float alt_ft, Uint8 *r, Uint8 *g, Uint8 *b)
 {
-    if (isnan(alt_ft)) { *r = 0; *g = 220; *b = 0; return; }   /* default green */
+    if (f_isnan(alt_ft)) { *r = 0; *g = 220; *b = 0; return; }   /* default green */
 
     float alt_m = alt_ft * 0.3048f;
     float t = alt_m / 15000.0f;
@@ -799,7 +799,7 @@ static void draw_aircraft_list(AppState *app, Aircraft *snap, int count)
         const char *id = ac->flight[0] ? ac->flight : ac->hex;
 
         char alt_s[12] = "---";
-        if (!isnan(ac->alt_baro) && ac->alt_baro > -2000.0f) {
+        if (!f_isnan(ac->alt_baro) && ac->alt_baro > -2000.0f) {
             if (metric) snprintf(alt_s, sizeof(alt_s), "%dm",   (int)(ac->alt_baro * 0.3048f));
             else        snprintf(alt_s, sizeof(alt_s), "%d",    (int)ac->alt_baro);
         }
@@ -809,7 +809,7 @@ static void draw_aircraft_list(AppState *app, Aircraft *snap, int count)
             else        snprintf(spd_s, sizeof(spd_s), "%dkt",   (int)ac->gs);
         }
         char rssi_s[10] = "---";
-        if (!isnan(ac->rssi))
+        if (!f_isnan(ac->rssi))
             snprintf(rssi_s, sizeof(rssi_s), "%ddB", (int)ac->rssi);
 
         Uint8 a = (Uint8)SDL_max(80, (int)(ac->fade_alpha * 220.0f));
@@ -1118,12 +1118,12 @@ void render_frame(AppState *app)
         SDL_SetRenderDrawColor(app->renderer, dr, dg, db, alpha);
         draw_filled_circle(app->renderer, sx, sy, cfg->aircraft_dot_radius);
 
-        if (ac->track >= 1.0f) {
+        if (!f_isnan(ac->track) && ac->track >= 1.0f) {
             /* Line length proportional to ground speed;
                heading_line_length is the reference length at 500 kt.
                Uses > 0 rather than !isnan: ordered comparisons return false
                for NaN at the hardware level even under -ffast-math. */
-            float line_len = (ac->gs > 1.0f)
+            float line_len = (!f_isnan(ac->gs) && ac->gs > 1.0f)
                            ? cfg->heading_line_length * ac->gs / 500.0f
                            : 0.0f;
 
@@ -1257,7 +1257,8 @@ void render_frame(AppState *app)
         it->dot_y = lab_y[i];
         it->tip_x = it->dot_x;
         it->tip_y = it->dot_y;
-        if (ac->track >= 1.0f && ac->gs > 1.0f) {
+        if (!f_isnan(ac->track) && !f_isnan(ac->gs) &&
+            ac->track >= 1.0f && ac->track <= 360.0f && ac->gs > 1.0f && ac->gs < 2000.0f) {
             float line_len = cfg->heading_line_length * ac->gs / 500.0f;
             if (line_len >= 2.0f) {
                 double track_rad = ac->track * M_PI / 180.0;

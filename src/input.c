@@ -91,6 +91,14 @@ static bool check_buttons(AppState *app, float x, float y,
         return true;
     }
 
+    /* The clock display is also a touch/click zone for cycling its modes. */
+    SDL_FRect clock_r;
+    render_clock_toggle_rect(app, &clock_r);
+    if (point_in_rect(x, y, &clock_r)) {
+        app->clock_mode = (ClockMode)((app->clock_mode + 1) % CLOCK_MODE_COUNT);
+        return true;
+    }
+
     /* Exit button — active when enabled, independent of show_buttons */
     if (app->config.show_exit_button) {
         SDL_FRect ex;

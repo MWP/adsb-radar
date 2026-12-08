@@ -691,6 +691,20 @@ void render_list_toggle_rect(int screen_w, SDL_FRect *out)
     out->h = BTN_SZ;
 }
 
+void render_clock_toggle_rect(AppState *app, SDL_FRect *out)
+{
+    const float x = 6.0f, y = 4.0f;
+    if (app->clock_mode == CLOCK_MODE_FACE) {
+        *out = (SDL_FRect){ x, y, 192.0f, 194.0f };
+        return;
+    }
+
+    int text_w = 0, text_h = 0;
+    TTF_GetStringSize(app->clock_font, "00:00:00", 0, &text_w, &text_h);
+    *out = (SDL_FRect){ x, y, (float)text_w + 24.0f,
+                        (float)text_h + 40.0f };
+}
+
 void render_night_button_rect(int screen_w, int screen_h, bool exit_shown, SDL_FRect *out)
 {
     (void)screen_w;
@@ -975,37 +989,71 @@ static void draw_center_marker(AppState *app)
     SDL_RenderLine(app->renderer, sx, sy - arm, sx, sy + arm);
 }
 
+static void draw_clock_face(AppState *app, const struct tm *tm_info)
+{
+    const float cx = 102.0f, cy = 104.0f, radius = 72.0f;
+    SDL_Renderer *renderer = app->renderer;
+    const Uint8 *c = app->config.col_label;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], 170);
+    draw_circle_approx(renderer, cx, cy, radius, 96);
+    draw_circle_approx(renderer, cx, cy, radius * 0.72f, 60);
+
+    /* Minute marks around the dial; every fifth mark is an hour index. */
+    for (int i = 0; i < 60; i++) {
+        double angle = i * (2.0 * M_PI / 60.0);
+        float inner = (i % 5 == 0) ? radius - 12.0f : radius - 5.0f;
+        float outer = radius - 1.0f;
+        float sx = cx + sinf((float)angle) * inner;
+        float sy = cy - cosf((float)angle) * inner;
+        float ex = cx + sinf((float)angle) * outer;
+        float ey = cy - cosf((float)angle) * outer;
+        Uint8 alpha = (i % 5 == 0) ? 220 : 120;
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], alpha);
+        SDL_RenderLine(renderer, sx, sy, ex, ey);
+    }
+
+    double seconds = tm_info->tm_sec;
+    double minutes = tm_info->tm_min + seconds / 60.0;
+    double hours = (tm_info->tm_hour % 12) + minutes / 60.0;
+    double angles[] = { hours * M_PI / 6.0, minutes * M_PI / 30.0,
+                        seconds * M_PI / 30.0 };
+    float lengths[] = { radius * 0.43f, radius * 0.68f, radius * 0.78f };
+    for (int i = 0; i < 3; i++) {
+        float ex = cx + sinf((float)angles[i]) * lengths[i];
+        float ey = cy - cosf((float)angles[i]) * lengths[i];
+        Uint8 alpha = i == 2 ? 155 : 245;
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], alpha);
+        SDL_RenderLine(renderer, cx, cy, ex, ey);
+    }
+    SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], 255);
+    draw_filled_circle(renderer, cx, cy, 3.0f);
+}
+
 static void draw_stats_overlay(AppState *app, int active, int total_seen)
 {
     time_t now = time(NULL);
     struct tm *tm_info = localtime(&now);
+    if (!tm_info) return;
 
-    char lines[8][64];
-    Uint8 colours[8][3];
+    char lines[4][64];
+    Uint8 line_colours[4][3];
     int n = 0;
-
-    strftime(lines[n], sizeof(lines[n]), "%Y-%m-%d  %H:%M:%S", tm_info);
-    colours[n][0] = 150; colours[n][1] = 170; colours[n][2] = 150;
-    n++;
-    snprintf(lines[n], sizeof(lines[n]), "%.4f \xc2\xb0%c  %.4f \xc2\xb0%c",
-             fabs(app->proj.center_lat), app->proj.center_lat >= 0 ? 'N' : 'S',
-             fabs(app->proj.center_lon), app->proj.center_lon >= 0 ? 'E' : 'W');
-    colours[n][0] = 130; colours[n][1] = 155; colours[n][2] = 190;
-    n++;
 
     if (app->config.stats_details) {
         snprintf(lines[n], sizeof(lines[n]), "Active: %d", active);
-        colours[n][0] = 150; colours[n][1] = 170; colours[n][2] = 150;
+        line_colours[n][0] = 150; line_colours[n][1] = 170; line_colours[n][2] = 150;
         n++;
         snprintf(lines[n], sizeof(lines[n]), "Total seen: %d", total_seen);
-        colours[n][0] = 130; colours[n][1] = 160; colours[n][2] = 130;
+        line_colours[n][0] = 130; line_colours[n][1] = 160; line_colours[n][2] = 130;
         n++;
         if (app->config.max_range_circle && app->max_range_km > 0.0) {
             if (app->config.units_metric)
                 snprintf(lines[n], sizeof(lines[n]), "Max range: %.0f km", app->max_range_km);
             else
                 snprintf(lines[n], sizeof(lines[n]), "Max range: %.0f nm", app->max_range_km / 1.852f);
-            for (int c = 0; c < 3; c++) colours[n][c] = app->config.col_max_range[c];
+            memcpy(line_colours[n], app->config.col_max_range, 3);
             n++;
         }
         if (app->config.gps_enabled) {
@@ -1017,38 +1065,71 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
             case GPS_STATUS_FIX:
                 snprintf(lines[n], sizeof(lines[n]),
                          app->gps.lock_enabled ? "GPS: Fix (locked)" : "GPS: Fix");
-                colours[n][0] = 0; colours[n][1] = 200; colours[n][2] = 80;
+                line_colours[n][0] = 0; line_colours[n][1] = 200; line_colours[n][2] = 80;
                 break;
             case GPS_STATUS_NO_FIX:
                 snprintf(lines[n], sizeof(lines[n]), "GPS: No fix");
-                colours[n][0] = 200; colours[n][1] = 170; colours[n][2] = 0;
+                line_colours[n][0] = 200; line_colours[n][1] = 170; line_colours[n][2] = 0;
                 break;
             default:
                 snprintf(lines[n], sizeof(lines[n]), "GPS: No device");
-                colours[n][0] = 130; colours[n][1] = 130; colours[n][2] = 130;
+                line_colours[n][0] = 130; line_colours[n][1] = 130; line_colours[n][2] = 130;
                 break;
             }
             n++;
         }
     }
 
+    SDL_FRect clock_r;
+    render_clock_toggle_rect(app, &clock_r);
     const float x = 12.0f, y = 10.0f;
+    const Uint8 *clock_col = app->config.col_label;
+    char clock_text[16];
+    clock_text[0] = '\0';
+    if (app->clock_mode == CLOCK_MODE_SECONDS)
+        strftime(clock_text, sizeof(clock_text), "%H:%M:%S", tm_info);
+    else if (app->clock_mode == CLOCK_MODE_MINUTES)
+        strftime(clock_text, sizeof(clock_text), "%H:%M", tm_info);
+
     const float line_h = app->config.font_size_pt * 1.6f;
-    float max_w = 0.0f;
+    float detail_w = 0.0f;
     for (int i = 0; i < n; i++) {
         int tw = 0, th = 0;
         TTF_GetStringSize(app->font, lines[i], 0, &tw, &th);
-        if ((float)tw > max_w) max_w = (float)tw;
+        if ((float)tw > detail_w) detail_w = (float)tw;
     }
 
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 70);
-    SDL_FRect box = { x - 6, y - 4, max_w + 12, line_h * (float)n + 8 };
+    float detail_top = clock_r.y + clock_r.h + 8.0f;
+    float box_w = SDL_max(clock_r.w, detail_w + 12.0f);
+    float box_h = clock_r.h + (n ? 8.0f + line_h * (float)n + 4.0f : 0.0f);
+    SDL_FRect box = { clock_r.x, clock_r.y, box_w, box_h };
+    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 115);
     SDL_RenderFillRect(app->renderer, &box);
+    SDL_SetRenderDrawColor(app->renderer, clock_col[0], clock_col[1], clock_col[2], 90);
+    SDL_RenderRect(app->renderer, &box);
 
-    for (int i = 0; i < n; i++)
-        draw_text(app, lines[i], x, y + line_h * (float)i,
-                  colours[i][0], colours[i][1], colours[i][2], 170);
+    draw_text(app, "LOCAL TIME", x, y + 2.0f,
+              clock_col[0], clock_col[1], clock_col[2], 180);
+    int hint_w = 0;
+    TTF_GetStringSize(app->font, "TAP TO CYCLE", 0, &hint_w, NULL);
+    draw_text(app, "TAP TO CYCLE", x + clock_r.w - (float)hint_w - 6.0f,
+              y + 2.0f, clock_col[0], clock_col[1], clock_col[2], 130);
+
+    if (app->clock_mode == CLOCK_MODE_FACE) {
+        draw_clock_face(app, tm_info);
+    } else {
+        int tw = 0, th = 0;
+        TTF_GetStringSize(app->clock_font, clock_text, 0, &tw, &th);
+        draw_text_f(app, app->clock_font, clock_text,
+                    x + (clock_r.w - (float)tw) * 0.5f,
+                    y + 24.0f, clock_col[0], clock_col[1], clock_col[2], 245);
+    }
+
+    for (int i = 0; i < n; i++) {
+        draw_text(app, lines[i], x, detail_top + line_h * (float)i,
+                  line_colours[i][0], line_colours[i][1], line_colours[i][2], 205);
+    }
 }
 
 /* Colour key for the altitude gradient, bottom-left above the buttons. */

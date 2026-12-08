@@ -16,7 +16,14 @@ static inline bool f_isnan(float v)
     return (u & 0x7fffffffu) >= 0x7f800000u;
 }
 
-#define AIRCRAFT_MAX      32 
+static inline bool d_isnan(double v)
+{
+    uint64_t u;
+    memcpy(&u, &v, sizeof u);
+    return (u & 0x7fffffffffffffffull) >= 0x7ff0000000000000ull;
+}
+
+#define AIRCRAFT_MAX      32
 #define MAX_TRAIL_POINTS  1024
 
 typedef struct {

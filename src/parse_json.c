@@ -76,7 +76,7 @@ void parse_aircraft_json(const char *json_body, AircraftList *list)
 
         double lat = get_double(ac_j, "lat");
         double lon = get_double(ac_j, "lon");
-        if (!isnan(lat) && !isnan(lon)) {
+        if (!d_isnan(lat) && !d_isnan(lon)) {
             ac.lat = lat;
             ac.lon = lon;
             ac.has_position = true;

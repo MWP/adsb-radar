@@ -299,6 +299,52 @@ static void draw_max_range_circle(AppState *app)
         draw_circle_approx(app->renderer, rx, ry, r_px, 128);
 }
 
+/* Radar-style history: one small square per trail_interval_seconds, brightest
+   and largest for the newest, fading with age.  Points are bucketed on absolute
+   time so the dots stay put instead of sliding as the clock advances. */
+static void draw_trail_radar(AppState *app, const Aircraft *ac, const TrailBuffer *tb,
+                             bool ac_inactive, Uint64 now_ms)
+{
+    const float trail_s = app->config.trail_seconds;
+    const Uint64 interval_ms = (Uint64)(fmaxf(app->config.trail_interval_seconds, 0.5f) * 1000.0f);
+
+    float cur_x, cur_y;
+    bool have_cur = geo_to_screen(&app->proj, ac->lat, ac->lon, &cur_x, &cur_y);
+    const float min_gap = app->config.aircraft_dot_radius + 3.0f;
+
+    Uint64 last_bucket = (Uint64)-1;
+    for (int j = 0; j < tb->count; j++) {
+        int idx = (tb->head - tb->count + j + MAX_TRAIL_POINTS) % MAX_TRAIL_POINTS;
+        const TrailPoint *tp = &tb->pts[idx];
+
+        float age_s = (float)(now_ms - tp->ts_ms) / 1000.0f;
+        if (age_s > trail_s) continue;
+
+        Uint64 bucket = tp->ts_ms / interval_ms;
+        if (bucket == last_bucket) continue;
+        last_bucket = bucket;
+
+        float sx, sy;
+        if (!geo_to_screen(&app->proj, tp->lat, tp->lon, &sx, &sy)) continue;
+        if (have_cur && fabsf(sx - cur_x) < min_gap && fabsf(sy - cur_y) < min_gap) continue;
+
+        float t = 1.0f - age_s / trail_s;
+        Uint8 r, g, b;
+        if (ac_inactive) {
+            r = app->config.col_inactive[0];
+            g = app->config.col_inactive[1];
+            b = app->config.col_inactive[2];
+        } else {
+            altitude_color(tp->alt_baro, &r, &g, &b);
+        }
+        SDL_SetRenderDrawColor(app->renderer, r, g, b, (Uint8)(60.0f + 195.0f * t));
+
+        float size = 2.0f + 2.0f * t;
+        SDL_FRect dot = { floorf(sx - size * 0.5f), floorf(sy - size * 0.5f), size, size };
+        SDL_RenderFillRect(app->renderer, &dot);
+    }
+}
+
 static void draw_trails(AppState *app)
 {
     const float trail_s = app->config.trail_seconds;
@@ -318,6 +364,11 @@ static void draw_trails(AppState *app)
 
         bool ac_inactive = ((float)(now_ms - ac->last_updated_ms) / 1000.0f)
                            >= app->config.inactive_seconds;
+
+        if (app->config.trail_radar) {
+            draw_trail_radar(app, ac, tb, ac_inactive, now_ms);
+            continue;
+        }
 
         float prev_sx = 0.0f, prev_sy = 0.0f;
         bool  have_prev = false;
@@ -1161,17 +1212,72 @@ void render_frame(AppState *app)
         order[k] = i;
     }
 
-    for (int k = 0; k < lab_n; k++) {
-        const Aircraft *ac = &snapshot[order[k]];
-        int rank = lab_n - 1 - k;   /* 0 = nearest */
-        bool compact = cfg->label_full_count > 0 &&
-                       rank >= cfg->label_full_count &&
-                       !aircraft_is_emergency(ac);
-        render_label(&app->label_cache, app->label_font, app->renderer,
-                     app->text_engine, ac,
-                     lab_x[order[k]], lab_y[order[k]] - cfg->aircraft_dot_radius - 2.0f,
-                     cfg, ref_lat, ref_lon, compact);
+    /* Priority for label space: emergencies, the selected aircraft, then
+       nearest first.  Drawing runs in reverse so the important ones end up on top. */
+    int prio[AIRCRAFT_MAX], prio_n = 0;
+    int rank_of[AIRCRAFT_MAX];
+    for (int k = 0; k < lab_n; k++)
+        rank_of[order[lab_n - 1 - k]] = k;   /* 0 = nearest */
+
+    for (int pass = 0; pass < 3; pass++) {
+        for (int k = lab_n - 1; k >= 0; k--) {
+            int i = order[k];
+            const Aircraft *ac = &snapshot[i];
+            bool emerg = aircraft_is_emergency(ac);
+            bool sel   = app->selected_hex[0] && strcmp(app->selected_hex, ac->hex) == 0;
+            int  p     = emerg ? 0 : (sel ? 1 : 2);
+            if (p == pass) prio[prio_n++] = i;
+        }
     }
+
+    label_cache_begin_frame(&app->label_cache);
+
+    LabelItem items[AIRCRAFT_MAX];
+    int       item_ac[AIRCRAFT_MAX];
+    bool      item_sel[AIRCRAFT_MAX];
+    int       item_n = 0;
+
+    for (int pi = 0; pi < prio_n; pi++) {
+        int i = prio[pi];
+        const Aircraft *ac = &snapshot[i];
+        bool selected = app->selected_hex[0] && strcmp(app->selected_hex, ac->hex) == 0;
+        bool compact = cfg->label_full_count > 0 &&
+                       rank_of[i] >= cfg->label_full_count &&
+                       !aircraft_is_emergency(ac) && !selected;
+
+        float w, h;
+        LabelEntry *entry = label_prepare(&app->label_cache, app->label_font,
+                                          app->text_engine, ac, cfg,
+                                          ref_lat, ref_lon, compact, &w, &h);
+        if (!entry) continue;
+
+        LabelItem *it = &items[item_n];
+        it->entry = entry;
+        it->dot_x = lab_x[i];
+        it->dot_y = lab_y[i];
+        it->tip_x = it->dot_x;
+        it->tip_y = it->dot_y;
+        if (ac->track >= 1.0f && ac->gs > 1.0f) {
+            float line_len = cfg->heading_line_length * ac->gs / 500.0f;
+            if (line_len >= 2.0f) {
+                double track_rad = ac->track * M_PI / 180.0;
+                it->tip_x += (float)(sin(track_rad) * line_len);
+                it->tip_y -= (float)(cos(track_rad) * line_len);
+            }
+        }
+        it->w = w;
+        it->h = h;
+        item_ac[item_n]  = i;
+        item_sel[item_n] = selected;
+        item_n++;
+    }
+
+    label_layout(items, item_n, app->proj.screen_w, app->proj.screen_h,
+                 cfg->aircraft_dot_radius, cfg->label_declutter);
+
+    for (int k = item_n - 1; k >= 0; k--)
+        label_draw(&items[k], app->renderer, &snapshot[item_ac[k]], cfg,
+                   cfg->aircraft_dot_radius, item_sel[k]);
 
     label_cache_prune(&app->label_cache, snapshot, snap_count);
 

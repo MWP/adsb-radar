@@ -76,6 +76,7 @@ typedef struct {
     bool   show_altitude_legend;
     int    label_full_count;      /* nearest N aircraft get the full label; 0 = all */
     bool   label_declutter;       /* leader lines + automatic label placement */
+    bool   label_halo;            /* dark outline around label text (when the box is see-through) */
     bool   night_mode;            /* initial state of the night filter */
 
     /* Labels */

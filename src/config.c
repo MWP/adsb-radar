@@ -56,6 +56,7 @@ void config_defaults(Config *cfg)
     cfg->show_altitude_legend  = true;
     cfg->label_full_count      = 0;
     cfg->label_declutter       = true;
+    cfg->label_halo            = true;
     cfg->night_mode            = false;
     cfg->col_night_filter[0] = 255; cfg->col_night_filter[1] = 70;
     cfg->col_night_filter[2] = 50;  cfg->col_night_filter[3] = 255;
@@ -334,6 +335,8 @@ bool config_load(Config *cfg, const char *path)
             cfg->show_altitude_legend = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("labels", "full_label_count"))
             cfg->label_full_count = atoi(val);
+        else if (MATCH("labels", "halo"))
+            cfg->label_halo = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("labels", "declutter"))
             cfg->label_declutter = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("display", "night_mode"))

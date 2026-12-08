@@ -3,7 +3,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 #include <SDL3/SDL.h>
+
+/* NaN/Inf test that survives -ffast-math, where isnan() is folded to false and
+   a missing value (NaN) then slips through as real data. */
+static inline bool f_isnan(float v)
+{
+    uint32_t u;
+    memcpy(&u, &v, sizeof u);
+    return (u & 0x7fffffffu) >= 0x7f800000u;
+}
 
 #define AIRCRAFT_MAX      32 
 #define MAX_TRAIL_POINTS  1024

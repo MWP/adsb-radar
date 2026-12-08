@@ -123,6 +123,22 @@ Key options:
 | `--device-type rtlsdr` | select RTL-SDR as the input device |
 | `--ppm=0` | RTL-SDR frequency correction in parts per million |
 
+### Using a separate server Pi
+
+The antenna and decoder can run on a second Raspberry Pi placed where reception is best, while the display Pi pulls the data over your network. `scripts/install-server.sh` sets up the server Pi: it builds the pinned readsb version and serves `/data/aircraft.json` over HTTP on port 8080. See [docs/SERVER.md](docs/SERVER.md) for the full walkthrough.
+
+On the display Pi, point adsb-radar at the server and comment out `local_json`, otherwise the local file is read and the network settings are ignored:
+
+```ini
+[network]
+host             = 192.168.1.50
+port             = 8080
+poll_interval_ms = 500
+# local_json = /tmp/aircraft.json
+```
+
+The server has no authentication, so keep it on your home network.
+
 ## Configuration
 
 Config is loaded from `./adsb-radar.ini`, then `~/.config/adsb-radar/adsb-radar.ini`, then built-in defaults. The bundled `adsb-radar.ini` is fully commented and documents every available key.

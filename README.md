@@ -76,6 +76,8 @@ sudo apt install build-essential cmake git libdrm-dev libgbm-dev libzstd-dev \
 	libudev-dev libinput-dev libudev1
 ```
 
+On Debian/Ubuntu, Fedora and Arch (or macOS with Homebrew), `./scripts/prepare.sh` installs these for you, then `./build.sh` builds everything (pass extra CMake flags through, e.g. `./build.sh -DBUILD_READSB=OFF`).
+
 All other dependencies (SDL3, SDL3\_ttf, FreeType, cJSON) are fetched and built automatically by CMake. No system SDL or TTF packages are needed or used.
 
 ### Runtime (Raspberry Pi)

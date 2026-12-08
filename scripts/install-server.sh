@@ -27,7 +27,7 @@ curl -fL "https://github.com/wiedehopf/readsb/archive/refs/tags/${READSB_VERSION
 echo "${READSB_SHA256}  $workdir/readsb.tar.gz" | sha256sum -c -
 tar -xzf "$workdir/readsb.tar.gz" -C "$workdir"
 make -C "$workdir"/readsb-* -j"$(nproc)" \
-    DISABLE_INTERACTIVE=yes AIRCRAFT_HASH_BITS=11 RTLSDR=yes "OPTIMIZE=-O3 -march=native"
+    DISABLE_INTERACTIVE=yes AIRCRAFT_HASH_BITS=11 RTLSDR=yes "OPTIMIZE=-O3 -march=native -Wno-error"
 sudo install -m 0755 "$workdir"/readsb-*/readsb /usr/local/bin/readsb
 
 echo "==> Writing systemd units (user: ${SERVICE_USER}, port: ${PORT})"

@@ -48,7 +48,7 @@ LabelEntry *label_prepare(LabelCache *cache,
                           const Aircraft *ac,
                           const Config *cfg,
                           double ref_lat, double ref_lon,
-                          bool compact,
+                          bool compact, bool detailed,
                           float *w, float *h);
 
 /* Choose a box position for every item.  Items must be in priority order

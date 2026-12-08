@@ -212,9 +212,14 @@ LabelEntry *label_prepare(LabelCache *cache,
                           const Aircraft *ac,
                           const Config *cfg,
                           double ref_lat, double ref_lon,
-                          bool compact,
+                          bool compact, bool detailed,
                           float *w, float *h)
 {
+    const int line_count = detailed ? cfg->detail_line_count : cfg->label_line_count;
+    const int *field_count = detailed ? cfg->detail_field_count : cfg->label_field_count;
+    const LabelField (*fields)[LABEL_MAX_FIELDS] =
+        detailed ? cfg->detail_fields : cfg->label_fields;
+
     char label[256] = "";
     size_t len = 0;
 
@@ -230,12 +235,12 @@ LabelEntry *label_prepare(LabelCache *cache,
         }
     }
 
-    for (int l = 0; !compact && l < cfg->label_line_count; l++) {
+    for (int l = 0; !compact && l < line_count; l++) {
         char line[128] = "";
         size_t ll = 0;
-        for (int i = 0; i < cfg->label_field_count[l]; i++) {
+        for (int i = 0; i < field_count[l]; i++) {
             char tok[48];
-            if (!format_field(cfg->label_fields[l][i], ac, cfg->units_metric,
+            if (!format_field(fields[l][i], ac, cfg->units_metric,
                               ref_lat, ref_lon, tok, sizeof(tok)))
                 continue;
             int n = snprintf(line + ll, sizeof(line) - ll, "%s%s", ll ? " " : "", tok);

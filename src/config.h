@@ -94,6 +94,9 @@ typedef struct {
     int   label_line_count;
     int   label_field_count[LABEL_MAX_LINES];
     LabelField label_fields[LABEL_MAX_LINES][LABEL_MAX_FIELDS];
+    int   detail_line_count;   /* label of the selected aircraft */
+    int   detail_field_count[LABEL_MAX_LINES];
+    LabelField detail_fields[LABEL_MAX_LINES][LABEL_MAX_FIELDS];
 
     /* Units */
     bool  units_metric;      /* false = imperial (nm/kt/ft), true = metric (km/kmh/m) */

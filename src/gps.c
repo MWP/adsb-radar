@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
 #define _POSIX_C_SOURCE 200112L
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE   /* expose B57600/B115200, hidden by strict POSIX mode */
+#endif
 #include "gps.h"
 #include <termios.h>
 #include <unistd.h>

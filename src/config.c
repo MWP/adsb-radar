@@ -108,9 +108,9 @@ void config_defaults(Config *cfg)
     cfg->col_max_range_fill[2]  = 0;   cfg->col_max_range_fill[3] = 30;
     cfg->coverage_polygon       = true;
     cfg->col_coverage[0]        = 80;  cfg->col_coverage[1]       = 200;
-    cfg->col_coverage[2]        = 255; cfg->col_coverage[3]       = 220;
+    cfg->col_coverage[2]        = 255; cfg->col_coverage[3]       = 100;
     cfg->col_coverage_fill[0]   = 80;  cfg->col_coverage_fill[1]  = 200;
-    cfg->col_coverage_fill[2]   = 255; cfg->col_coverage_fill[3]  = 40;
+    cfg->col_coverage_fill[2]   = 255; cfg->col_coverage_fill[3]  = 18;
     cfg->col_inactive[0] = 130; cfg->col_inactive[1] = 130;
     cfg->col_inactive[2] = 130; cfg->col_inactive[3] = 255;
 

@@ -345,8 +345,12 @@ static int coverage_bin(double ref_lat, double ref_lon, double lat, double lon)
     return bin >= COVERAGE_BINS ? COVERAGE_BINS - 1 : bin;
 }
 
-/* Polygon through the farthest aircraft seen in each bearing sector.  Sectors
-   with no aircraft collapse to the centre, so dips mark blocked directions. */
+/* Polar bar chart of the farthest aircraft seen in each bearing sector: a pie
+   slice per sector with an arc as its outer edge.  The outline follows only the
+   outer arcs and the steps between neighbouring sectors, never back to the
+   centre, so a single far aircraft doesn't draw a long spike. */
+#define COVERAGE_ARC_STEPS 3
+
 static void draw_coverage_polygon(AppState *app)
 {
     if (!app->show_coverage) return;
@@ -358,33 +362,42 @@ static void draw_coverage_polygon(AppState *app)
     if (!geo_to_screen(&app->proj, ref_lat, ref_lon, &cx, &cy)) return;
 
     const float px_per_km = km_to_px_at(&app->proj, 1.0, ref_lat);
-    SDL_FPoint pts[COVERAGE_BINS + 1];
-    bool any = false;
-    for (int i = 0; i < COVERAGE_BINS; i++) {
-        double d = app->bearing_range_km[i];
-        if (d > 0.0) any = true;
-        double brg = (i + 0.5) * 2.0 * M_PI / COVERAGE_BINS;
-        float r = (float)d * px_per_km;
-        pts[i] = (SDL_FPoint){ cx + r * (float)sin(brg), cy - r * (float)cos(brg) };
-    }
-    if (!any) return;
-    pts[COVERAGE_BINS] = pts[0];
-
-    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    const float step = (float)(2.0 * M_PI / (COVERAGE_BINS * COVERAGE_ARC_STEPS));
 
     const Uint8 *f = app->config.col_coverage_fill;
     SDL_FColor fill = { f[0] / 255.0f, f[1] / 255.0f, f[2] / 255.0f, f[3] / 255.0f };
-    SDL_Vertex verts[COVERAGE_BINS * 3];
-    for (int i = 0; i < COVERAGE_BINS; i++) {
-        verts[i * 3 + 0] = (SDL_Vertex){ { cx, cy },           fill, { 0, 0 } };
-        verts[i * 3 + 1] = (SDL_Vertex){ pts[i],               fill, { 0, 0 } };
-        verts[i * 3 + 2] = (SDL_Vertex){ pts[i + 1],           fill, { 0, 0 } };
-    }
-    SDL_RenderGeometry(app->renderer, NULL, verts, COVERAGE_BINS * 3, NULL, 0);
+    SDL_Vertex verts[COVERAGE_BINS * COVERAGE_ARC_STEPS * 3];
+    int nv = 0;
+
+    SDL_FPoint line[COVERAGE_BINS * (COVERAGE_ARC_STEPS + 1)];
+    int nl = 0;
 
     const Uint8 *c = app->config.col_coverage;
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(app->renderer, c[0], c[1], c[2], c[3]);
-    SDL_RenderLines(app->renderer, pts, COVERAGE_BINS + 1);
+
+    for (int i = 0; i < COVERAGE_BINS; i++) {
+        float r = (float)app->bearing_range_km[i] * px_per_km;
+        if (!(r > 0.0f)) {
+            if (nl >= 2) SDL_RenderLines(app->renderer, line, nl);
+            nl = 0;
+            continue;
+        }
+        SDL_FPoint prev = { 0, 0 };
+        for (int s = 0; s <= COVERAGE_ARC_STEPS; s++) {
+            float a = (float)(i * COVERAGE_ARC_STEPS + s) * step;
+            SDL_FPoint p = { cx + r * sinf(a), cy - r * cosf(a) };
+            line[nl++] = p;
+            if (s > 0) {
+                verts[nv++] = (SDL_Vertex){ { cx, cy }, fill, { 0, 0 } };
+                verts[nv++] = (SDL_Vertex){ prev,       fill, { 0, 0 } };
+                verts[nv++] = (SDL_Vertex){ p,          fill, { 0, 0 } };
+            }
+            prev = p;
+        }
+    }
+    if (nl >= 2) SDL_RenderLines(app->renderer, line, nl);
+    if (nv > 0) SDL_RenderGeometry(app->renderer, NULL, verts, nv, NULL, 0);
 }
 
 void render_reset_coverage(AppState *app)

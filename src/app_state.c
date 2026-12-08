@@ -70,6 +70,9 @@ static bool init_sdl(AppState *app)
         return false;
     }
 
+    /* This is a touch-first display; don't leave an idle mouse pointer in view. */
+    SDL_HideCursor();
+
     /* Try best available renderer */
     app->renderer = SDL_CreateRenderer(app->window, NULL);
     if (!app->renderer) {

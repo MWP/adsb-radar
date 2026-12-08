@@ -1,5 +1,7 @@
 # adsb-radar
 
+> **Fork notice.** This is a fork of **[adsb-radar by Mark Williams](https://github.com/MWP/adsb-radar)**, who created the original project: the SDL3 renderer, map layers, GPS support, readsb integration and the retro radar look. All credit for that foundation goes to him. This fork ([peterDijk/adsb-radar](https://github.com/peterDijk/adsb-radar)) builds on it with ATC-style labels, a coverage plot, aircraft type lookup and a headless server setup. See [Changes in this fork](#changes-in-this-fork).
+
 A lightweight retro-themed ADS-B radar display written in C, designed for Raspberry Pi 4/5.
 Written using the SDL3 graphics library, it runs on an accelerated framebuffer device, under X11, or Wayland.
 While designed for small-ish display use, it will also compile and run happily on a typical PC.
@@ -24,12 +26,35 @@ This software is part of a project to create a low-power, compact, standalone (o
 - **Position trails** — altitude-coloured, fading with age, up to 300 points per aircraft
 - **Configurable map layers** — up to 16 GeoJSON or ESRI Shapefile layers with per-layer colour
 - **Max-range circle** — tracks and draws the radius of the farthest aircraft seen
-- **Coverage polygon** — farthest aircraft seen in each 5° bearing sector; dips show where the antenna is blocked
+- **Coverage plot** — farthest aircraft seen in each 5° bearing sector, drawn as dim sector arcs; dips show where the antenna is blocked (off by default, toggle with `COV`)
+- **ATC-style labels** — data blocks with leader lines, automatic declutter placement, tap-to-pin and emergency squawk alerts
+- **Aircraft type lookup** — type, registration, model and year of manufacture from an offline database
+- **Night mode** — red-tinted dimming for dark rooms
+- **Separate server Pi** — run the antenna and decoder on one Pi and the display on another
 - **Aircraft list panel** — collapsible sidebar listing aircraft currently in the viewport
 - **Serial GPS** — NMEA reader thread; re-centres the map on your own position when locked
 - **Touch and mouse input** — zoom, pan, and button controls; safe on touch-only displays
 - **Imperial and metric units** — nm/kt/ft or km/km·h/m, switchable in config
 - **KMS/DRM framebuffer** — runs on a bare Raspberry Pi TTY with no desktop compositor
+
+---
+
+## Changes in this fork
+
+Everything below was added on top of Mark Williams' original version:
+
+- **Configurable labels** — `[labels]` section with selectable fields, monospace font, text halo and an opaque or transparent box.
+- **ATC data-block labels** — callsign and type/wake, flight level with climb/descent arrow and cleared level, speed and squawk. Leader lines, automatic placement (`declutter`), `full_label_count` to limit full labels to the nearest N aircraft, and tap/click to pin a label (pinned aircraft get corner brackets).
+- **Emergency alerts** — squawks 7500/7600/7700 turn the label red and blink, with a pulsing border and banner.
+- **Altitude legend** — colour key bottom-left, labelled with flight levels in imperial mode.
+- **Scope-style symbols and trails** — `dot_style = square|circle`, `altitude_color` on/off, and `trail_style = radar` for discrete history dots like a real scope.
+- **Aircraft database** — `assets/aircraft.db` (built from tar1090-db, regenerate with `tools/build_aircraft_db.py`) adds type, registration, model description and year for feeds that lack them, such as plain dump1090-fa.
+- **Coverage plot** — per-bearing range arcs with `COV` and `RST` buttons.
+- **Night mode** — `NGT`/`DAY` button with a red tint.
+- **Server Pi install** — `scripts/install-server.sh` and [docs/SERVER.md](docs/SERVER.md) for a headless readsb server serving `aircraft.json` over HTTP.
+- **Bug fixes** — NaN heading lines, positions and trails under `-ffast-math` (positionless aircraft no longer poison max range or trails), and a `strtok_r` feature-macro fix in `config.c`.
+- **Tuned defaults** — `adsb-radar.ini` retuned for an 800×480 display.
+- **macOS / desktop build** — `-DBUILD_READSB=OFF` option, CMake 4 compatibility, a macOS fix for the GPS serial code, and `scripts/run-desktop.sh` with a synthetic aircraft feed (`tools/fake_aircraft.py`).
 
 ---
 
@@ -65,7 +90,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSDL_UNIX_CONSOLE_BUILD=ON
 cmake --build build -j$(nproc)
 ```
 
-The build produces `build/adsb-radar` and `build/readsb`. Assets and the default config file are copied into the build directory automatically.
+The build produces `build/adsb-radar` and `build/readsb`. Pass `-DBUILD_READSB=OFF` to skip readsb (needed on macOS; see [Trying it on a desktop](#trying-it-on-a-desktop-macos-or-linux-no-radio)). Assets and the default config file are copied into the build directory automatically.
 
 > After adding a new `.c` source file, re-run `cmake -S . -B build` to refresh the file glob before building.
 
@@ -95,6 +120,31 @@ cmake --build build-rpi5 -j$(nproc)
 ```bash
 ./build/adsb-radar
 ```
+
+### Trying it on a desktop (macOS or Linux, no radio)
+
+You can run the radar in a window on a laptop, fed by synthetic aircraft, which is handy for development and for taking screenshots. Tested on an Apple Silicon Mac.
+
+```bash
+# one-off: macOS needs cmake (Linux: your distro's cmake package)
+brew install cmake
+
+# build without the bundled readsb, which is Linux-only
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_READSB=OFF
+cmake --build build -j8
+
+# start the fake aircraft feed and open an 800x480 window
+scripts/run-desktop.sh
+```
+
+`scripts/run-desktop.sh` writes `build/adsb-radar-desktop.ini` (a copy of `adsb-radar.ini` set to windowed 800x480, no KMS driver, reading a fake feed), starts `tools/fake_aircraft.py`, and runs the radar from the repo root. The fake feed has 13 aircraft flying straight lines around the configured map centre, sped up 10x so trails build quickly, including one `7700` emergency. Change this with `python3 tools/fake_aircraft.py --help`.
+
+To take a screenshot on macOS, press `Cmd+Shift+4`, then `Space`, then click the window. Press `Q` or `Esc` to quit.
+
+Notes:
+- The first configure downloads SDL3, SDL3_ttf and cJSON from GitHub, so it needs internet access.
+- The fake aircraft are generated, so their callsigns, routes and positions are not real.
+- Aircraft shown with `t`/`r`/`desc` come from the fake feed itself, not from `assets/aircraft.db`.
 
 ### Using the bundled readsb
 
@@ -261,4 +311,5 @@ This project was developed with the assistance of [Claude Code](https://claude.a
 
 [GNU General Public License v3.0 or later](LICENSE)
 
-Copyright (C) 2026 Mark Williams
+Copyright (C) 2026 Mark Williams (original work)
+Modifications Copyright (C) 2026 Peter van Dijk

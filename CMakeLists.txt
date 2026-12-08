@@ -112,6 +112,17 @@ target_link_libraries(adsb-radar PRIVATE
 # dlopen; they must be in the process image at startup or SDL_Init fails.
 # --push-state/--pop-state scopes --no-as-needed to just these two libraries.
 if(UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBINPUT_CHECK QUIET libinput)
+    pkg_check_modules(LIBUDEV_CHECK QUIET libudev)
+    if(NOT LIBINPUT_CHECK_FOUND OR NOT LIBUDEV_CHECK_FOUND)
+        message(FATAL_ERROR
+            "libinput and/or libudev development files not found.\n"
+            "  Debian/Ubuntu: sudo apt install libinput-dev libudev-dev\n"
+            "  Fedora:        sudo dnf install libinput-devel systemd-devel\n"
+            "  Arch:          sudo pacman -S libinput systemd-libs\n"
+            "Or run ./scripts/prepare.sh")
+    endif()
     target_link_options(adsb-radar PRIVATE
         "-Wl,--push-state,--no-as-needed,-linput,-ludev,--pop-state")
 endif()

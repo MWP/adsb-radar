@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
@@ -115,6 +116,19 @@ static bool init_ttf(AppState *app)
                      "Cannot open font '%s': %s",
                      app->config.font_path, SDL_GetError());
         return false;
+    }
+
+    /* Oversized monospace digits keep the clock legible from across a room. */
+    {
+        float size = fmaxf(30.0f, fminf(64.0f, app->config.font_size_pt * 3.5f));
+        const char *candidates[] = {
+            "assets/fonts/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        };
+        for (size_t i = 0; i < SDL_arraysize(candidates) && !app->clock_font; i++)
+            app->clock_font = TTF_OpenFont(candidates[i], size);
+        if (!app->clock_font) app->clock_font = app->font;
     }
 
     app->text_engine = TTF_CreateRendererTextEngine(app->renderer);
@@ -252,6 +266,7 @@ bool app_state_init(AppState *app, int argc, char **argv)
     aircraft_list_init(&app->aircraft_list);
     label_cache_init(&app->label_cache);
     app->night_mode = app->config.night_mode;
+    app->clock_mode = CLOCK_MODE_MINUTES;
     aircraft_db_load(app->config.aircraft_db_path);
     input_init(&app->input);
     app->max_range_km = 0;
@@ -359,6 +374,10 @@ void app_state_destroy(AppState *app)
     if (app->label_font && app->label_font != app->font) {
         TTF_CloseFont(app->label_font);
         app->label_font = NULL;
+    }
+    if (app->clock_font && app->clock_font != app->font) {
+        TTF_CloseFont(app->clock_font);
+        app->clock_font = NULL;
     }
     if (app->list_font && app->list_font != app->font) {
         TTF_CloseFont(app->list_font);

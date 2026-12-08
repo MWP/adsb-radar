@@ -234,6 +234,8 @@ Key sections:
 | `[gps]` | serial port, baud rate, lock-on-start |
 | `[colours]` | RGBA colours for every display element |
 
+The top-left clock has a large living-room display. Click or tap its panel to cycle between a radar-style analog clock face, digital time with seconds, and digital time without seconds. The default is digital time without seconds; the date and map coordinates are not shown in the clock panel.
+
 ---
 
 ## Aircraft labels and display options

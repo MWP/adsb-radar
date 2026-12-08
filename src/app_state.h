@@ -15,6 +15,13 @@
 
 #define COVERAGE_BINS 72   /* 5 degree sectors */
 
+typedef enum {
+    CLOCK_MODE_FACE = 0,
+    CLOCK_MODE_SECONDS,
+    CLOCK_MODE_MINUTES,
+    CLOCK_MODE_COUNT
+} ClockMode;
+
 typedef struct AppState {
     Config           config;
 
@@ -22,6 +29,7 @@ typedef struct AppState {
     SDL_Renderer    *renderer;
     TTF_TextEngine  *text_engine;
     TTF_Font        *font;
+    TTF_Font        *clock_font; /* oversized monospace clock display; may equal font */
     TTF_Font        *label_font; /* aircraft labels; may equal font */
     TTF_Font        *list_font;  /* for aircraft list panel; may equal font */
 
@@ -34,6 +42,7 @@ typedef struct AppState {
     InputState       input;
     bool             ac_list_open;
     bool             night_mode;
+    ClockMode        clock_mode;
     char             selected_hex[7]; /* aircraft with a pinned full label; empty = none */
 
     GPSState         gps;

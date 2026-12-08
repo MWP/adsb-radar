@@ -314,7 +314,7 @@ static void slot_origin(int s, float x, float y, float w, float h, float d,
 }
 
 void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
-                  float dot_radius, bool declutter)
+                  float dot_radius, bool declutter, const SDL_FRect *avoid)
 {
     const SDL_FRect screen = { 0.0f, 0.0f, (float)screen_w, (float)screen_h };
     const float gap = dot_radius + 10.0f;
@@ -328,13 +328,27 @@ void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
         SDL_FRect best_box = { 0, 0, it->w, it->h };
         slot_origin(0, it->dot_x, it->dot_y, it->w, it->h, gap, &best_box.x, &best_box.y);
 
-        for (int s = 0; s < slots; s++) {
+        int item_slots = slots;
+        if (!declutter && avoid) {
+            SDL_FRect first = { 0, 0, it->w, it->h };
+            slot_origin(0, it->dot_x, it->dot_y, it->w, it->h, gap,
+                        &first.x, &first.y);
+            if (overlap_area(&first, avoid) > 0.0f)
+                item_slots = LABEL_SLOTS;
+        }
+
+        for (int s = 0; s < item_slots; s++) {
             SDL_FRect box = { 0, 0, it->w, it->h };
             slot_origin(s, it->dot_x, it->dot_y, it->w, it->h, gap, &box.x, &box.y);
 
             float score = (float)s * 6.0f;
             if (it->entry->has_slot && it->entry->slot != s) score += 40.0f;
             score += (it->w * it->h - overlap_area(&box, &screen)) * 20.0f;
+            if (avoid) {
+                float avoid_overlap = overlap_area(&box, avoid);
+                if (avoid_overlap > 0.0f)
+                    score += 10000000.0f + avoid_overlap * 1000.0f;
+            }
 
             if (declutter) {
                 SDL_FRect padded = { box.x - 2.0f, box.y - 2.0f, box.w + 4.0f, box.h + 4.0f };
@@ -358,6 +372,45 @@ void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
                 best_slot  = s;
                 best_box   = box;
             }
+        }
+
+        /* If every nearby slot touches the clock, move the best candidate to
+           the nearest clear edge of the reserved area. */
+        if (avoid && overlap_area(&best_box, avoid) > 0.0f) {
+            const float edge_gap = 4.0f;
+            SDL_FRect clear[4] = {
+                { avoid->x - it->w - edge_gap, best_box.y, it->w, it->h },
+                { avoid->x + avoid->w + edge_gap, best_box.y, it->w, it->h },
+                { best_box.x, avoid->y - it->h - edge_gap, it->w, it->h },
+                { best_box.x, avoid->y + avoid->h + edge_gap, it->w, it->h },
+            };
+            float clear_score = INFINITY;
+            SDL_FRect clear_box = best_box;
+            for (int c = 0; c < 4; c++) {
+                float dx = clear[c].x - best_box.x;
+                float dy = clear[c].y - best_box.y;
+                float score = sqrtf(dx * dx + dy * dy) * 10.0f;
+                score += (it->w * it->h - overlap_area(&clear[c], &screen)) * 20.0f;
+                if (declutter) {
+                    SDL_FRect padded = { clear[c].x - 2.0f, clear[c].y - 2.0f,
+                                         clear[c].w + 4.0f, clear[c].h + 4.0f };
+                    for (int j = 0; j < i; j++)
+                        score += overlap_area(&padded, &items[j].box) * 4.0f;
+                    for (int j = 0; j < n; j++) {
+                        if (j == i) continue;
+                        if (rect_contains(&clear[c], items[j].dot_x, items[j].dot_y,
+                                          dot_radius + 3.0f))
+                            score += 600.0f;
+                        if (rect_contains(&clear[c], items[j].tip_x, items[j].tip_y, 2.0f))
+                            score += 150.0f;
+                    }
+                }
+                if (score < clear_score) {
+                    clear_score = score;
+                    clear_box = clear[c];
+                }
+            }
+            best_box = clear_box;
         }
 
         it->box             = best_box;

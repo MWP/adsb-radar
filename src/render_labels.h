@@ -54,7 +54,7 @@ LabelEntry *label_prepare(LabelCache *cache,
 /* Choose a box position for every item.  Items must be in priority order
    (most important first); earlier items win contested space. */
 void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
-                  float dot_radius, bool declutter);
+                  float dot_radius, bool declutter, const SDL_FRect *avoid);
 
 /* Draw the box, leader line and text of one placed item. */
 void label_draw(const LabelItem *item,

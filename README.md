@@ -30,7 +30,7 @@ The original software is part of a project to create a low-power, compact, stand
 - **Position trails** — altitude-coloured, fading with age, up to 300 points per aircraft
 - **Configurable map layers** — up to 16 GeoJSON or ESRI Shapefile layers with per-layer colour
 - **Max-range circle** — tracks and draws the radius of the farthest aircraft seen
-- **Coverage plot** — farthest aircraft seen in each 5° bearing sector, drawn as dim sector arcs; dips show where the antenna is blocked (off by default, toggle with `COV`)
+- **Coverage plot** — farthest aircraft seen in each 5° bearing sector, drawn as dim sector arcs; dips show where the antenna is blocked (off by default; set `coverage_polygon = true`, or enable the `COV` button with `coverage_buttons = true`)
 - **ATC-style labels** — data blocks with leader lines, automatic declutter placement, tap-to-pin and emergency squawk alerts
 - **Aircraft type lookup** — type, registration, model and year of manufacture from an offline database
 - **Night mode** — red-tinted dimming for dark rooms
@@ -53,7 +53,8 @@ Everything below was added on top of Mark Williams' original version:
 - **Altitude legend** — colour key bottom-left, labelled with flight levels in imperial mode.
 - **Scope-style symbols and trails** — `dot_style = square|circle`, `altitude_color` on/off, and `trail_style = radar` for discrete history dots like a real scope.
 - **Aircraft database** — `assets/aircraft.db` (built from tar1090-db, regenerate with `tools/build_aircraft_db.py`) adds type, registration, model description and year for feeds that lack them, such as plain dump1090-fa.
-- **Coverage plot** — per-bearing range arcs with `COV` and `RST` buttons.
+- **Coverage plot** — per-bearing range arcs; optional `COV` and `RST` buttons (`coverage_buttons = true`).
+- **Decluttered HUD** — no pan arrows (drag to pan), a quiet date/time + position readout, and `COV`/`RST` hidden unless enabled.
 - **Night mode** — `NGT`/`DAY` button with a red tint.
 - **Server Pi install** — `scripts/install-server.sh` and [docs/SERVER.md](docs/SERVER.md) for a headless readsb server serving `aircraft.json` over HTTP.
 - **Bug fixes** — NaN heading lines, positions and trails under `-ffast-math` (positionless aircraft no longer poison max range or trails), and a `strtok_r` feature-macro fix in `config.c`.
@@ -203,7 +204,7 @@ Key sections:
 | Section | Purpose |
 | --- | --- |
 | `[network]` | dump1090/readsb host, port, poll interval, or local file path |
-| `[display]` | window size, fullscreen, video driver, max-range circle |
+| `[display]` | window size, fullscreen, video driver, max-range circle, `show_buttons`, `coverage_buttons` (COV/RST, default off), `stats_details` (active/total/max range/GPS lines under the clock, default off) |
 | `[map]` | up to 16 GeoJSON/SHP layers with optional per-layer colour |
 | `[view]` | map centre (lat/lon) and initial zoom level |
 | `[aircraft]` | age/fade timeouts, trail length, dot size, heading line length |
@@ -282,16 +283,15 @@ Mouse and touchscreen are the primary input methods. All navigation is also avai
 | Two-finger pinch | Zoom in/out |
 | Click / tap aircraft | (selects — see aircraft list) |
 
-On-screen buttons are shown on the right side of the display and respond to both click and tap:
+There are no pan arrows: drag (or use the arrow keys) to pan. On-screen buttons are shown on the right side of the display and respond to both click and tap:
 
 | Button | Action |
 | --- | --- |
 | `+` / `−` | Zoom in / zoom out |
-| `↑` `↓` `←` `→` | Pan (directional pad) |
 | `CTR` | Reset view to configured centre |
 | `GPS` | Toggle GPS re-centring (shown only when GPS is enabled) |
-| `COV` (bottom-left, next to `NGT`) | Show/hide the coverage polygon (outlined when on) |
-| `RST` (bottom-left) | Clear max range and the coverage polygon, to compare two antenna spots |
+| `COV` (bottom-left, next to `NGT`; needs `coverage_buttons = true`) | Show/hide the coverage polygon (outlined when on) |
+| `RST` (bottom-left; needs `coverage_buttons = true`) | Clear max range and the coverage polygon, to compare two antenna spots |
 | Aircraft list (top-right) | Expand/collapse the aircraft sidebar |
 | `EXIT` (bottom-left) | Quit (shown only when `exit_button = true` in config) |
 

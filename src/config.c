@@ -33,6 +33,8 @@ void config_defaults(Config *cfg)
     cfg->kmsdrm_device_index = 0;
     cfg->show_buttons        = true;
     cfg->show_exit_button    = false;
+    cfg->coverage_buttons    = false;
+    cfg->stats_details       = false;
     cfg->show_rssi_column    = true;
 
     cfg->map_layer_count = 0;
@@ -261,6 +263,10 @@ bool config_load(Config *cfg, const char *path)
             strncpy(cfg->video_driver, val, sizeof(cfg->video_driver) - 1);
         else if (MATCH("display", "show_buttons"))
             cfg->show_buttons = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("display", "coverage_buttons"))
+            cfg->coverage_buttons = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
+        else if (MATCH("display", "stats_details"))
+            cfg->stats_details = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("display", "exit_button"))
             cfg->show_exit_button = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("display", "show_rssi_column"))

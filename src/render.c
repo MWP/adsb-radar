@@ -705,6 +705,35 @@ void render_clock_toggle_rect(AppState *app, SDL_FRect *out)
                         (float)text_h + 40.0f };
 }
 
+void render_clock_occupied_rect(AppState *app, SDL_FRect *out)
+{
+    if (app->clock_mode == CLOCK_MODE_FACE) {
+        /* Clock face bounds with a small breathing margin for nearby labels. */
+        *out = (SDL_FRect){ 24.0f, 26.0f, 156.0f, 156.0f };
+        return;
+    }
+
+    time_t now = time(NULL);
+    struct tm *tm_info = localtime(&now);
+    char text[16] = "00:00";
+    if (tm_info) {
+        if (app->clock_mode == CLOCK_MODE_SECONDS)
+            strftime(text, sizeof(text), "%H:%M:%S", tm_info);
+        else
+            strftime(text, sizeof(text), "%H:%M", tm_info);
+    }
+
+    int text_w = 0, text_h = 0;
+    TTF_GetStringSize(app->clock_font, text, 0, &text_w, &text_h);
+    SDL_FRect toggle;
+    render_clock_toggle_rect(app, &toggle);
+    float x = 12.0f;
+    if (app->clock_mode == CLOCK_MODE_SECONDS)
+        x += (toggle.w - (float)text_w) * 0.5f;
+    *out = (SDL_FRect){ x - 6.0f, 4.0f, (float)text_w + 12.0f,
+                        (float)text_h + 12.0f };
+}
+
 void render_night_button_rect(int screen_w, int screen_h, bool exit_shown, SDL_FRect *out)
 {
     (void)screen_w;
@@ -1098,9 +1127,11 @@ static void draw_stats_overlay(AppState *app, int active, int total_seen)
     } else {
         int tw = 0, th = 0;
         TTF_GetStringSize(app->clock_font, clock_text, 0, &tw, &th);
+        bool no_seconds = app->clock_mode == CLOCK_MODE_MINUTES;
         draw_text_f(app, app->clock_font, clock_text,
-                    x + (clock_r.w - (float)tw) * 0.5f,
-                    y + 4.0f, clock_col[0], clock_col[1], clock_col[2], 185);
+                    no_seconds ? x : x + (clock_r.w - (float)tw) * 0.5f,
+                    no_seconds ? y : y + 4.0f,
+                    clock_col[0], clock_col[1], clock_col[2], 185);
     }
 
     for (int i = 0; i < n; i++) {
@@ -1448,8 +1479,11 @@ void render_frame(AppState *app)
         item_n++;
     }
 
+    SDL_FRect clock_occupied;
+    render_clock_occupied_rect(app, &clock_occupied);
     label_layout(items, item_n, app->proj.screen_w, app->proj.screen_h,
-                 cfg->aircraft_dot_radius, cfg->label_declutter);
+                 cfg->aircraft_dot_radius, cfg->label_declutter,
+                 &clock_occupied);
 
     for (int k = item_n - 1; k >= 0; k--)
         label_draw(&items[k], app->renderer, &snapshot[item_ac[k]], cfg,

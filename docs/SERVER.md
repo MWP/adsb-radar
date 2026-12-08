@@ -26,12 +26,10 @@ The server needs no display and no SDL. Any Pi that runs Raspberry Pi OS Lite wi
 ```bash
 ssh adsb@adsb-server.local
 sudo apt-get update && sudo apt-get install -y git
-git clone <repo-url> adsb-radar
+git clone https://github.com/peterDijk/adsb-radar.git
 cd adsb-radar
 ./scripts/install-server.sh
 ```
-
-`<repo-url>` is the URL of the repository that contains `scripts/install-server.sh`.
 
 The script:
 - installs build dependencies and the RTL-SDR tools

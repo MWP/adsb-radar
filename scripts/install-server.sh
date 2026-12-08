@@ -16,7 +16,7 @@ fi
 
 echo "==> Installing build dependencies"
 sudo apt-get update
-sudo apt-get install -y build-essential curl librtlsdr-dev rtl-sdr \
+sudo apt-get install -y build-essential pkg-config curl python3 librtlsdr-dev rtl-sdr \
     libusb-1.0-0-dev zlib1g-dev libzstd-dev
 
 echo "==> Building readsb ${READSB_VERSION}"

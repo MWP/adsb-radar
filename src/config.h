@@ -20,6 +20,7 @@ typedef enum {
     LF_CALLSIGN, LF_HEX, LF_TYPE, LF_REG, LF_DESC, LF_CATEGORY, LF_SQUAWK,
     LF_ALT, LF_ALT_GEOM, LF_VS, LF_GS, LF_IAS, LF_TAS, LF_MACH,
     LF_TRACK, LF_MAG, LF_SEL_ALT, LF_RSSI, LF_SEEN, LF_DIST, LF_BEARING, LF_YEAR,
+    LF_LEVEL, LF_CLEARED, LF_WAKE, LF_TYPEWAKE,
     LF_COUNT
 } LabelField;
 
@@ -68,10 +69,13 @@ typedef struct {
     float  aircraft_dot_radius;
     float  heading_line_length;
     bool   trail_solid;           /* false = dotted trail, true = solid fading line */
+    bool   trail_radar;           /* discrete history dots, one per trail_interval_seconds */
+    float  trail_interval_seconds;
     char   aircraft_db_path[512]; /* empty = no offline type/registration lookup */
     bool   emergency_alert;       /* banner + pulsing border for 7500/7600/7700 */
     bool   show_altitude_legend;
     int    label_full_count;      /* nearest N aircraft get the full label; 0 = all */
+    bool   label_declutter;       /* leader lines + automatic label placement */
     bool   night_mode;            /* initial state of the night filter */
 
     /* Labels */

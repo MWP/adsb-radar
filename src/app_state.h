@@ -32,6 +32,7 @@ typedef struct AppState {
     InputState       input;
     bool             ac_list_open;
     bool             night_mode;
+    char             selected_hex[7]; /* aircraft with a pinned full label; empty = none */
 
     GPSState         gps;
     SDL_Thread      *gps_thread;

@@ -36,7 +36,9 @@ static LabelEntry *find_or_alloc(LabelCache *cache, const char *hex)
     /* Second pass: find empty slot */
     for (int i = 0; i < AIRCRAFT_MAX; i++) {
         if (!cache->entries[i].text) {
-            cache->entries[i].key[0] = '\0';
+            cache->entries[i].key[0]   = '\0';
+            cache->entries[i].has_slot = false;
+            cache->entries[i].shown    = false;
             return &cache->entries[i];
         }
     }
@@ -55,6 +57,22 @@ static void geo_dist_bearing(double lat1, double lon1, double lat2, double lon2,
     double x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl);
     double b = atan2(y, x) / R;
     *bearing_deg = fmod(b + 360.0, 360.0);
+}
+
+#define TREND_FPM 300.0f   /* |vertical rate| above this shows a climb/descent arrow */
+
+/* ICAO wake turbulence category from the ADS-B emitter category. */
+static char wake_letter(const Aircraft *ac)
+{
+    if (ac->category[0] != 'A') return 0;
+    switch (ac->category[1]) {
+    case '1': return 'L';
+    case '2':
+    case '3':
+    case '4': return 'M';
+    case '5': return 'H';
+    default:  return 0;
+    }
 }
 
 /* Writes the text for one field; returns false if the value is unknown. */
@@ -140,30 +158,76 @@ static bool format_field(LabelField f, const Aircraft *ac, bool metric,
         else                 snprintf(out, cap, "%.1fnm", d);
         return true;
     }
+
+    case LF_LEVEL: {
+        if (isnan(ac->alt_baro) || ac->alt_baro <= -9999.0f) return false;
+        int lvl = metric ? (int)lroundf(ac->alt_baro * 0.3048f / 10.0f)
+                         : (int)lroundf(ac->alt_baro / 100.0f);
+        if (lvl < 0) lvl = 0;
+        const char *trend = " ";
+        if (!isnan(ac->baro_rate)) {
+            if (ac->baro_rate >  TREND_FPM) trend = "\xE2\x86\x91";
+            if (ac->baro_rate < -TREND_FPM) trend = "\xE2\x86\x93";
+        }
+        snprintf(out, cap, "%03d%s", lvl, trend);
+        return true;
+    }
+    case LF_CLEARED: {
+        if (isnan(ac->nav_alt)) return false;
+        int lvl = metric ? (int)lroundf(ac->nav_alt * 0.3048f / 10.0f)
+                         : (int)lroundf(ac->nav_alt / 100.0f);
+        if (lvl < 0) lvl = 0;
+        snprintf(out, cap, "%03d", lvl);
+        return true;
+    }
+    case LF_WAKE: {
+        char w = wake_letter(ac);
+        if (!w) return false;
+        snprintf(out, cap, "%c", w);
+        return true;
+    }
+    case LF_TYPEWAKE: {
+        if (!ac->type[0]) return false;
+        char w = wake_letter(ac);
+        if (w) snprintf(out, cap, "%s/%c", ac->type, w);
+        else   snprintf(out, cap, "%s", ac->type);
+        return true;
+    }
     default:
         return false;
     }
 }
 
-void render_label(LabelCache *cache,
-                  TTF_Font *font,
-                  SDL_Renderer *renderer,
-                  TTF_TextEngine *engine,
-                  const Aircraft *ac,
-                  float sx, float sy,
-                  const Config *cfg,
-                  double ref_lat, double ref_lon,
-                  bool compact)
+#define LABEL_PAD 3.0f
+
+void label_cache_begin_frame(LabelCache *cache)
+{
+    for (int i = 0; i < AIRCRAFT_MAX; i++)
+        cache->entries[i].shown = false;
+}
+
+LabelEntry *label_prepare(LabelCache *cache,
+                          TTF_Font *font,
+                          TTF_TextEngine *engine,
+                          const Aircraft *ac,
+                          const Config *cfg,
+                          double ref_lat, double ref_lon,
+                          bool compact,
+                          float *w, float *h)
 {
     char label[256] = "";
     size_t len = 0;
 
     if (compact) {
         char tok[48];
-        if (format_field(LF_CALLSIGN, ac, cfg->units_metric, ref_lat, ref_lon,
-                         tok, sizeof(tok)))
-            snprintf(label, sizeof(label), "%s", tok);
-        len = strlen(label);
+        static const LabelField compact_fields[] = { LF_CALLSIGN, LF_LEVEL };
+        for (size_t i = 0; i < sizeof(compact_fields) / sizeof(compact_fields[0]); i++) {
+            if (!format_field(compact_fields[i], ac, cfg->units_metric, ref_lat, ref_lon,
+                              tok, sizeof(tok)))
+                continue;
+            int n = snprintf(label + len, sizeof(label) - len, "%s%s", len ? " " : "", tok);
+            if (n > 0 && len + (size_t)n < sizeof(label)) len += (size_t)n;
+        }
     }
 
     for (int l = 0; !compact && l < cfg->label_line_count; l++) {
@@ -181,7 +245,7 @@ void render_label(LabelCache *cache,
         int n = snprintf(label + len, sizeof(label) - len, "%s%s", len ? "\n" : "", line);
         if (n > 0 && len + (size_t)n < sizeof(label)) len += (size_t)n;
     }
-    if (!len) return;
+    if (!len) return NULL;
 
     bool emergency = aircraft_is_emergency(ac);
 
@@ -189,7 +253,7 @@ void render_label(LabelCache *cache,
     snprintf(key, sizeof(key), "%.6s:%c%s", ac->hex, emergency ? '!' : '.', label);
 
     LabelEntry *entry = find_or_alloc(cache, ac->hex);
-    if (!entry) return;
+    if (!entry) return NULL;
 
     /* Recreate TTF_Text only if content changed */
     if (!entry->text || strcmp(entry->key, key) != 0) {
@@ -198,31 +262,178 @@ void render_label(LabelCache *cache,
             entry->text = NULL;
         }
         entry->text = TTF_CreateText(engine, font, label, 0);
-        if (!entry->text) return;
+        if (!entry->text) return NULL;
         strncpy(entry->key, key, sizeof(entry->key) - 1);
         entry->key[sizeof(entry->key) - 1] = '\0';
     }
 
-    const Uint8 *c = emergency ? cfg->col_label_emergency : cfg->col_label;
-    Uint8 alpha = (Uint8)(ac->fade_alpha * (float)c[3]);
-    TTF_SetTextColor(entry->text, c[0], c[1], c[2], alpha);
+    int tw = 0, th = 0;
+    if (!TTF_GetTextSize(entry->text, &tw, &th)) return NULL;
+    *w = (float)tw + 2.0f * LABEL_PAD;
+    *h = (float)th + 2.0f * LABEL_PAD;
+    return entry;
+}
 
-    float tx = sx + 8.0f, ty = sy - 8.0f;
-    if (cfg->col_label_bg[3] > 0) {
-        int tw = 0, th = 0;
-        if (TTF_GetTextSize(entry->text, &tw, &th)) {
-            const float pad = 3.0f;
-            SDL_FRect box = { tx - pad, ty - pad, (float)tw + 2 * pad, (float)th + 2 * pad };
-            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(renderer, cfg->col_label_bg[0], cfg->col_label_bg[1],
-                                   cfg->col_label_bg[2],
-                                   (Uint8)(ac->fade_alpha * (float)cfg->col_label_bg[3]));
-            SDL_RenderFillRect(renderer, &box);
-            SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], (Uint8)(alpha / 3));
-            SDL_RenderRect(renderer, &box);
+static float overlap_area(const SDL_FRect *a, const SDL_FRect *b)
+{
+    float x0 = fmaxf(a->x, b->x), y0 = fmaxf(a->y, b->y);
+    float x1 = fminf(a->x + a->w, b->x + b->w);
+    float y1 = fminf(a->y + a->h, b->y + b->h);
+    return (x1 > x0 && y1 > y0) ? (x1 - x0) * (y1 - y0) : 0.0f;
+}
+
+static bool rect_contains(const SDL_FRect *r, float x, float y, float margin)
+{
+    return x >= r->x - margin && x <= r->x + r->w + margin &&
+           y >= r->y - margin && y <= r->y + r->h + margin;
+}
+
+#define LABEL_SLOTS 8
+
+/* Candidate positions around the symbol, in order of preference:
+   NE, SE, NW, SW, E, W, N, S. */
+static void slot_origin(int s, float x, float y, float w, float h, float d,
+                        float *ox, float *oy)
+{
+    const float side = d * 1.4f;
+    switch (s) {
+    case 0:  *ox = x + d;          *oy = y - d - h;     break;
+    case 1:  *ox = x + d;          *oy = y + d;         break;
+    case 2:  *ox = x - d - w;      *oy = y - d - h;     break;
+    case 3:  *ox = x - d - w;      *oy = y + d;         break;
+    case 4:  *ox = x + side;       *oy = y - h * 0.5f;  break;
+    case 5:  *ox = x - side - w;   *oy = y - h * 0.5f;  break;
+    case 6:  *ox = x - w * 0.5f;   *oy = y - d - h;     break;
+    default: *ox = x - w * 0.5f;   *oy = y + d;         break;
+    }
+}
+
+void label_layout(LabelItem *items, int n, int screen_w, int screen_h,
+                  float dot_radius, bool declutter)
+{
+    const SDL_FRect screen = { 0.0f, 0.0f, (float)screen_w, (float)screen_h };
+    const float gap = dot_radius + 10.0f;
+    const int slots = declutter ? LABEL_SLOTS : 1;
+
+    for (int i = 0; i < n; i++) {
+        LabelItem *it = &items[i];
+        int   best_slot  = 0;
+        float best_score = 1e30f;
+        SDL_FRect best_box = { 0, 0, it->w, it->h };
+
+        for (int s = 0; s < slots; s++) {
+            SDL_FRect box = { 0, 0, it->w, it->h };
+            slot_origin(s, it->dot_x, it->dot_y, it->w, it->h, gap, &box.x, &box.y);
+
+            float score = (float)s * 6.0f;
+            if (it->entry->has_slot && it->entry->slot != s) score += 40.0f;
+            score += (it->w * it->h - overlap_area(&box, &screen)) * 20.0f;
+
+            if (declutter) {
+                SDL_FRect padded = { box.x - 2.0f, box.y - 2.0f, box.w + 4.0f, box.h + 4.0f };
+                for (int j = 0; j < i; j++)
+                    score += overlap_area(&padded, &items[j].box) * 4.0f;
+                for (int j = 0; j < n; j++) {
+                    if (j == i) continue;
+                    if (rect_contains(&box, items[j].dot_x, items[j].dot_y, dot_radius + 3.0f))
+                        score += 600.0f;
+                    if (rect_contains(&box, items[j].tip_x, items[j].tip_y, 2.0f))
+                        score += 150.0f;
+                }
+                if (rect_contains(&box, it->tip_x, it->tip_y, 2.0f))
+                    score += 150.0f;
+            }
+
+            if (score < best_score) {
+                best_score = score;
+                best_slot  = s;
+                best_box   = box;
+            }
+        }
+
+        it->box             = best_box;
+        it->entry->slot     = best_slot;
+        it->entry->has_slot = true;
+    }
+}
+
+void label_draw(const LabelItem *item,
+                SDL_Renderer *renderer,
+                const Aircraft *ac,
+                const Config *cfg,
+                float dot_radius,
+                bool selected)
+{
+    LabelEntry *entry = item->entry;
+    const SDL_FRect *box = &item->box;
+    bool emergency = aircraft_is_emergency(ac);
+
+    const Uint8 *c = emergency ? cfg->col_label_emergency : cfg->col_label;
+    float fade = ac->fade_alpha;
+    if (emergency && ((SDL_GetTicks() / 450) & 1))
+        fade *= 0.3f;
+    Uint8 alpha = (Uint8)(fade * (float)c[3]);
+
+    entry->box   = *box;
+    entry->dot_x = item->dot_x;
+    entry->dot_y = item->dot_y;
+    entry->shown = true;
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    if (cfg->label_declutter) {
+        float px = fminf(fmaxf(item->dot_x, box->x), box->x + box->w);
+        float py = fminf(fmaxf(item->dot_y, box->y), box->y + box->h);
+        float dx = px - item->dot_x, dy = py - item->dot_y;
+        float len = sqrtf(dx * dx + dy * dy);
+        if (len > dot_radius + 2.0f) {
+            float sx = item->dot_x + dx / len * (dot_radius + 1.0f);
+            float sy = item->dot_y + dy / len * (dot_radius + 1.0f);
+            SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], (Uint8)(alpha * 0.8f));
+            SDL_RenderLine(renderer, sx, sy, px, py);
         }
     }
-    TTF_DrawRendererText(entry->text, tx, ty);
+
+    if (cfg->col_label_bg[3] > 0) {
+        SDL_SetRenderDrawColor(renderer, cfg->col_label_bg[0], cfg->col_label_bg[1],
+                               cfg->col_label_bg[2],
+                               (Uint8)(ac->fade_alpha * (float)cfg->col_label_bg[3]));
+        SDL_RenderFillRect(renderer, box);
+        Uint8 border = selected ? alpha : (Uint8)(alpha / 3);
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], border);
+        SDL_RenderRect(renderer, box);
+        if (selected) {
+            SDL_FRect inner = { box->x + 1.0f, box->y + 1.0f, box->w - 2.0f, box->h - 2.0f };
+            SDL_RenderRect(renderer, &inner);
+        }
+    }
+
+    TTF_SetTextColor(entry->text, c[0], c[1], c[2], alpha);
+    TTF_DrawRendererText(entry->text, box->x + LABEL_PAD, box->y + LABEL_PAD);
+}
+
+bool label_hit_test(const LabelCache *cache, float x, float y, char hex_out[7])
+{
+    const float symbol_reach = 18.0f;
+    float best = 1e30f;
+    bool  found = false;
+
+    for (int i = 0; i < AIRCRAFT_MAX; i++) {
+        const LabelEntry *e = &cache->entries[i];
+        if (!e->text || !e->shown) continue;
+
+        float dx = x - e->dot_x, dy = y - e->dot_y;
+        float d  = sqrtf(dx * dx + dy * dy);
+        bool  hit = d <= symbol_reach || rect_contains(&e->box, x, y, 4.0f);
+        if (!hit) continue;
+        if (d < best) {
+            best = d;
+            memcpy(hex_out, e->key, 6);
+            hex_out[6] = '\0';
+            found = true;
+        }
+    }
+    return found;
 }
 
 void label_cache_prune(LabelCache *cache,

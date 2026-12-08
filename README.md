@@ -148,7 +148,8 @@ Key sections:
 - Squawks 7500/7600/7700 turn the label red and trigger a pulsing border and banner (`emergency_alert`).
 - A colour key for the altitude gradient is drawn bottom-left (`altitude_legend`).
 - The `NGT`/`DAY` button (or `night_mode` and `night_filter`) dims the whole screen with a red tint.
-- `trail_style = line` draws solid fading trails instead of dotted ones.
+- `trail_style = line` draws solid fading trails instead of dotted ones; `trail_style = radar` draws discrete history dots like a real scope (one every `trail_interval_seconds`, newest brightest).
+- Labels follow the ATC data-block layout: callsign and type/wake, flight level with a climb/descent arrow plus the cleared level, then speed and squawk (`level`, `cleared`, `wake`, `typewake` fields). With `declutter = true` each label gets a leader line and is placed automatically around its aircraft; tap or click an aircraft to pin its full label.
 
 ### Aircraft type and registration lookup
 

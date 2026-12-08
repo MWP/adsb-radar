@@ -48,11 +48,14 @@ void config_defaults(Config *cfg)
     cfg->aircraft_dot_radius = 5.0f;
     cfg->heading_line_length = 20.0f;
     cfg->trail_solid         = false;
+    cfg->trail_radar         = false;
+    cfg->trail_interval_seconds = 5.0f;
     strncpy(cfg->aircraft_db_path, "assets/aircraft.db",
             sizeof(cfg->aircraft_db_path) - 1);
     cfg->emergency_alert       = true;
     cfg->show_altitude_legend  = true;
     cfg->label_full_count      = 0;
+    cfg->label_declutter       = true;
     cfg->night_mode            = false;
     cfg->col_night_filter[0] = 255; cfg->col_night_filter[1] = 70;
     cfg->col_night_filter[2] = 50;  cfg->col_night_filter[3] = 255;
@@ -83,12 +86,16 @@ void config_defaults(Config *cfg)
 
     cfg->label_font_path[0]   = '\0';
     cfg->label_font_size_pt   = 0.0f;
-    cfg->label_line_count     = 2;
-    cfg->label_field_count[0] = 1;
+    cfg->label_line_count     = 3;
+    cfg->label_field_count[0] = 2;
     cfg->label_fields[0][0]   = LF_CALLSIGN;
+    cfg->label_fields[0][1]   = LF_TYPEWAKE;
     cfg->label_field_count[1] = 2;
-    cfg->label_fields[1][0]   = LF_ALT;
-    cfg->label_fields[1][1]   = LF_GS;
+    cfg->label_fields[1][0]   = LF_LEVEL;
+    cfg->label_fields[1][1]   = LF_CLEARED;
+    cfg->label_field_count[2] = 2;
+    cfg->label_fields[2][0]   = LF_GS;
+    cfg->label_fields[2][1]   = LF_SQUAWK;
 
     cfg->max_range_circle       = false;
     cfg->max_range_fill         = false;
@@ -121,6 +128,7 @@ static const char *const LABEL_FIELD_NAMES[LF_COUNT] = {
     "callsign", "hex", "type", "reg", "desc", "category", "squawk",
     "alt", "alt_geom", "vs", "gs", "ias", "tas", "mach",
     "track", "mag", "sel_alt", "rssi", "seen", "dist", "bearing", "year",
+    "level", "cleared", "wake", "typewake",
 };
 
 const char *label_field_name(LabelField f)
@@ -312,7 +320,12 @@ bool config_load(Config *cfg, const char *path)
             cfg->heading_line_length = (float)atof(val);
 
         else if (MATCH("aircraft", "trail_style"))
+        {
             cfg->trail_solid = (strcmp(val, "line") == 0);
+            cfg->trail_radar = (strcmp(val, "radar") == 0);
+        }
+        else if (MATCH("aircraft", "trail_interval_seconds"))
+            cfg->trail_interval_seconds = (float)atof(val);
         else if (MATCH("aircraft", "database"))
             strncpy(cfg->aircraft_db_path, val, sizeof(cfg->aircraft_db_path) - 1);
         else if (MATCH("aircraft", "emergency_alert"))
@@ -321,6 +334,8 @@ bool config_load(Config *cfg, const char *path)
             cfg->show_altitude_legend = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("labels", "full_label_count"))
             cfg->label_full_count = atoi(val);
+        else if (MATCH("labels", "declutter"))
+            cfg->label_declutter = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
         else if (MATCH("display", "night_mode"))
             cfg->night_mode = (strcmp(val, "true") == 0 || strcmp(val, "1") == 0);
 

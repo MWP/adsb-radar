@@ -100,6 +100,21 @@ void config_defaults(Config *cfg)
     cfg->label_fields[2][0]   = LF_GS;
     cfg->label_fields[2][1]   = LF_SQUAWK;
 
+    static const LabelField detail[][4] = {
+        { LF_CALLSIGN, LF_TYPEWAKE, LF_REG },
+        { LF_DESC },
+        { LF_LEVEL, LF_CLEARED, LF_VS },
+        { LF_GS, LF_TRACK, LF_SQUAWK },
+        { LF_DIST, LF_BEARING, LF_RSSI },
+    };
+    static const int detail_n[] = { 3, 1, 3, 3, 3 };
+    cfg->detail_line_count = 5;
+    for (int l = 0; l < 5; l++) {
+        cfg->detail_field_count[l] = detail_n[l];
+        for (int i = 0; i < detail_n[l]; i++)
+            cfg->detail_fields[l][i] = detail[l][i];
+    }
+
     cfg->max_range_circle       = false;
     cfg->max_range_fill         = false;
     cfg->col_max_range[0]       = 255; cfg->col_max_range[1]      = 100;
@@ -145,18 +160,20 @@ const char *label_field_name(LabelField f)
 }
 
 /* "callsign type | alt vs gs | track" -> lines of fields. */
-static void parse_label_lines(const char *val, Config *cfg)
+static void parse_label_lines(const char *val, int *line_count,
+                              int field_count[LABEL_MAX_LINES],
+                              LabelField fields[LABEL_MAX_LINES][LABEL_MAX_FIELDS])
 {
     char buf[512];
     strncpy(buf, val, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
 
-    cfg->label_line_count = 0;
+    *line_count = 0;
     char *save_line = NULL;
     for (char *line = strtok_r(buf, "|", &save_line);
-         line && cfg->label_line_count < LABEL_MAX_LINES;
+         line && *line_count < LABEL_MAX_LINES;
          line = strtok_r(NULL, "|", &save_line)) {
-        int li = cfg->label_line_count;
+        int li = *line_count;
         int n = 0;
         char *save_tok = NULL;
         for (char *tok = strtok_r(line, ", \t", &save_tok);
@@ -165,7 +182,7 @@ static void parse_label_lines(const char *val, Config *cfg)
             bool known = false;
             for (int f = 0; f < LF_COUNT; f++) {
                 if (strcmp(tok, LABEL_FIELD_NAMES[f]) == 0) {
-                    cfg->label_fields[li][n++] = (LabelField)f;
+                    fields[li][n++] = (LabelField)f;
                     known = true;
                     break;
                 }
@@ -175,8 +192,8 @@ static void parse_label_lines(const char *val, Config *cfg)
                             "Unknown label field '%s' ignored", tok);
         }
         if (n > 0) {
-            cfg->label_field_count[li] = n;
-            cfg->label_line_count++;
+            field_count[li] = n;
+            (*line_count)++;
         }
     }
 }
@@ -370,7 +387,11 @@ bool config_load(Config *cfg, const char *path)
             cfg->label_font_size_pt = (float)atof(val);
 
         else if (MATCH("labels", "lines"))
-            parse_label_lines(val, cfg);
+            parse_label_lines(val, &cfg->label_line_count, cfg->label_field_count,
+                              cfg->label_fields);
+        else if (MATCH("labels", "detail_lines"))
+            parse_label_lines(val, &cfg->detail_line_count, cfg->detail_field_count,
+                              cfg->detail_fields);
 
         else if (MATCH("units", "system"))
             cfg->units_metric = (strcmp(val, "metric") == 0);

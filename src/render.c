@@ -1383,7 +1383,7 @@ void render_frame(AppState *app)
         float w, h;
         LabelEntry *entry = label_prepare(&app->label_cache, app->label_font,
                                           app->text_engine, ac, cfg,
-                                          ref_lat, ref_lon, compact, &w, &h);
+                                          ref_lat, ref_lon, compact, selected, &w, &h);
         if (!entry) continue;
 
         LabelItem *it = &items[item_n];

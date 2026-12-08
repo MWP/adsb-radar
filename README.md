@@ -161,7 +161,7 @@ Key sections:
 
 ## Aircraft labels and display options
 
-- `[labels] lines` chooses the fields on each label (callsign, type, reg, squawk, alt, vs, gs, track, dist, bearing, ...). `full_label_count` limits the full label to the nearest N aircraft.
+- `[labels] lines` chooses the fields on each label (callsign, type, reg, squawk, alt, vs, gs, track, dist, bearing, ...). `full_label_count` limits the full label to the nearest N aircraft. `detail_lines` is the richer label shown for the aircraft you tap or click (type description, registration, vertical rate, distance, bearing, RSSI by default).
 - Squawks 7500/7600/7700 turn the label red and trigger a pulsing border and banner (`emergency_alert`).
 - A colour key for the altitude gradient is drawn bottom-left (`altitude_legend`).
 - The `NGT`/`DAY` button (or `night_mode` and `night_filter`) dims the whole screen with a red tint.

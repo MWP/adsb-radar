@@ -69,6 +69,8 @@ typedef struct {
     float  aircraft_dot_radius;
     float  heading_line_length;
     bool   trail_solid;           /* false = dotted trail, true = solid fading line */
+    bool   dot_square;            /* aircraft symbol: square (true) or circle */
+    bool   altitude_color;        /* colour symbol and trail by altitude; false = label colour */
     bool   trail_radar;           /* discrete history dots, one per trail_interval_seconds */
     float  trail_interval_seconds;
     char   aircraft_db_path[512]; /* empty = no offline type/registration lookup */

@@ -1,9 +1,11 @@
 // adsb-radar — SDL render pipeline: map layers, aircraft dots, trails, labels, HUD, and buttons
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _POSIX_C_SOURCE 200809L
 #include "render.h"
 #include "app_state.h"
 #include "gps.h"
+#include <ctype.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -1199,6 +1201,91 @@ static void draw_emergency_alert(AppState *app, const Aircraft *snap, int count)
     draw_text(app, text, box.x + 12.0f, box.y + 5.0f, 255, 255, 255, 255);
 }
 
+/* METAR is kept clear of the optional aircraft-list toggle at the top right. */
+static void draw_metar_overlay(AppState *app)
+{
+    if (!app->config.metar_airport[0] || !app->metar.mutex || app->ac_list_open)
+        return;
+
+    char raw[METAR_MAX_RAW];
+    time_t fetched_at;
+    bool in_progress, last_fetch_ok;
+    SDL_LockMutex(app->metar.mutex);
+    snprintf(raw, sizeof(raw), "%s", app->metar.raw);
+    fetched_at = app->metar.fetched_at;
+    in_progress = app->metar.request_in_progress;
+    last_fetch_ok = app->metar.last_fetch_ok;
+    SDL_UnlockMutex(app->metar.mutex);
+
+    char airport[8];
+    snprintf(airport, sizeof(airport), "%s", app->config.metar_airport);
+    for (char *p = airport; *p; p++) *p = (char)toupper((unsigned char)*p);
+    char header[48];
+    if (fetched_at) {
+        struct tm *utc = gmtime(&fetched_at);
+        char clock[8] = "--:--Z";
+        if (utc) strftime(clock, sizeof(clock), "%H:%MZ", utc);
+        snprintf(header, sizeof(header), "METAR %s  %s%s", airport, clock,
+                 last_fetch_ok ? "" : "  STALE");
+    } else {
+        snprintf(header, sizeof(header), "METAR %s  %s", airport,
+                 in_progress ? "FETCHING" : "UNAVAILABLE");
+    }
+
+    const float right_reserve = app->config.show_aircraft_list_button
+                              ? BTN_MARGIN + BTN_SZ + BTN_GAP : BTN_MARGIN;
+    const float panel_w = fminf((float)app->proj.screen_w * 0.55f, 560.0f);
+    const float panel_x = fmaxf(8.0f, (float)app->proj.screen_w - right_reserve - panel_w);
+    const float panel_y = BTN_MARGIN;
+    const float pad = 8.0f;
+    const float text_w = fmaxf(40.0f, (float)app->proj.screen_w - right_reserve - panel_x - pad * 2.0f);
+    const float line_h = (float)TTF_GetFontHeight(app->font) + 2.0f;
+    char lines[4][METAR_MAX_RAW] = {{0}};
+    int line_count = 0;
+
+    if (raw[0]) {
+        char words[METAR_MAX_RAW];
+        snprintf(words, sizeof(words), "%s", raw);
+        char *save = NULL;
+        for (char *word = strtok_r(words, " \t", &save);
+             word && line_count < (int)SDL_arraysize(lines);
+             word = strtok_r(NULL, " \t", &save)) {
+            char candidate[METAR_MAX_RAW];
+            if (lines[line_count][0])
+                snprintf(candidate, sizeof(candidate), "%s %s", lines[line_count], word);
+            else
+                snprintf(candidate, sizeof(candidate), "%s", word);
+            int candidate_w = 0;
+            TTF_GetStringSize(app->font, candidate, 0, &candidate_w, NULL);
+            if (lines[line_count][0] && (float)candidate_w > text_w) {
+                line_count++;
+                if (line_count >= (int)SDL_arraysize(lines)) break;
+                snprintf(lines[line_count], sizeof(lines[line_count]), "%s", word);
+            } else {
+                snprintf(lines[line_count], sizeof(lines[line_count]), "%s", candidate);
+            }
+        }
+        if (line_count < (int)SDL_arraysize(lines) && lines[line_count][0]) line_count++;
+    } else {
+        snprintf(lines[0], sizeof(lines[0]), "%s",
+                 in_progress ? "Waiting for the first report" : "No report available");
+        line_count = 1;
+    }
+
+    const float panel_h = pad * 2.0f + line_h * (float)(line_count + 1);
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(app->renderer, 3, 14, 10, 220);
+    SDL_FRect panel = { panel_x, panel_y, text_w + pad * 2.0f, panel_h };
+    SDL_RenderFillRect(app->renderer, &panel);
+    SDL_SetRenderDrawColor(app->renderer, 0, 130, 70, 210);
+    SDL_RenderRect(app->renderer, &panel);
+    draw_text(app, header, panel_x + pad, panel_y + pad, 90, 210, 130, 255);
+    for (int i = 0; i < line_count; i++)
+        draw_text(app, lines[i], panel_x + pad,
+                  panel_y + pad + line_h * (float)(i + 1),
+                  190, 220, 190, 245);
+}
+
 static void draw_night_filter(AppState *app)
 {
     if (!app->night_mode) return;
@@ -1484,6 +1571,9 @@ void render_frame(AppState *app)
         snapshot[draw_count++] = snapshot[i];
     }
     draw_aircraft_list(app, snapshot, draw_count);
+
+    /* Keep the METAR above the map and clear of the top-right toggle button. */
+    draw_metar_overlay(app);
 
     /* 9. Buttons (drawn on top of list panel) */
     draw_nav_buttons(app);

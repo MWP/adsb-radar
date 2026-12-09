@@ -12,6 +12,7 @@
 #include "render_labels.h"
 #include "input.h"
 #include "gps.h"
+#include "metar.h"
 
 #define COVERAGE_BINS 72   /* 5 degree sectors */
 
@@ -47,6 +48,8 @@ typedef struct AppState {
 
     GPSState         gps;
     SDL_Thread      *gps_thread;
+    MetarState       metar;
+    SDL_Thread      *metar_thread;
     double           max_range_km;   /* running max; main thread only */
     double           bearing_range_km[COVERAGE_BINS]; /* farthest aircraft per bearing bin; 0 = none seen */
     bool             show_coverage;  /* coverage polygon toggle */

@@ -1,6 +1,7 @@
 // adsb-radar — SDL render pipeline: map layers, aircraft dots, trails, labels, HUD, and buttons
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _POSIX_C_SOURCE 200809L
 #include "render.h"
 #include "app_state.h"
 #include "gps.h"
@@ -104,7 +105,7 @@ static void draw_crosshair(AppState *app)
    Uses HSV with hue sweeping 0°→270° across [0, 15000 m]. */
 static void altitude_color(float alt_ft, Uint8 *r, Uint8 *g, Uint8 *b)
 {
-    if (isnan(alt_ft)) { *r = 0; *g = 220; *b = 0; return; }   /* default green */
+    if (f_isnan(alt_ft)) { *r = 0; *g = 220; *b = 0; return; }   /* default green */
 
     float alt_m = alt_ft * 0.3048f;
     float t = alt_m / 15000.0f;
@@ -128,6 +129,41 @@ static void altitude_color(float alt_ft, Uint8 *r, Uint8 *g, Uint8 *b)
     *r = (Uint8)(rv * 255.0f);
     *g = (Uint8)(gv * 255.0f);
     *b = (Uint8)(bv * 255.0f);
+}
+
+/* Colour for an aircraft symbol or trail point: altitude gradient, or the
+   label colour like a real scope. */
+static void track_color(const Config *cfg, float alt_ft, Uint8 *r, Uint8 *g, Uint8 *b)
+{
+    if (cfg->altitude_color) {
+        altitude_color(alt_ft, r, g, b);
+    } else {
+        *r = cfg->col_label[0];
+        *g = cfg->col_label[1];
+        *b = cfg->col_label[2];
+    }
+}
+
+/* Aircraft symbol: filled square or circle, plus a bracket when selected. */
+static void draw_symbol(SDL_Renderer *renderer, const Config *cfg,
+                        float x, float y, bool selected)
+{
+    const float r = cfg->aircraft_dot_radius;
+    if (cfg->dot_square) {
+        SDL_FRect sq = { floorf(x - r), floorf(y - r), 2.0f * r, 2.0f * r };
+        SDL_RenderFillRect(renderer, &sq);
+    } else {
+        draw_filled_circle(renderer, x, y, r);
+    }
+    if (selected) {
+        const float b = r + 5.0f, arm = 4.0f;
+        const float x0 = floorf(x - b), x1 = floorf(x + b);
+        const float y0 = floorf(y - b), y1 = floorf(y + b);
+        SDL_RenderLine(renderer, x0, y0, x0 + arm, y0); SDL_RenderLine(renderer, x0, y0, x0, y0 + arm);
+        SDL_RenderLine(renderer, x1, y0, x1 - arm, y0); SDL_RenderLine(renderer, x1, y0, x1, y0 + arm);
+        SDL_RenderLine(renderer, x0, y1, x0 + arm, y1); SDL_RenderLine(renderer, x0, y1, x0, y1 - arm);
+        SDL_RenderLine(renderer, x1, y1, x1 - arm, y1); SDL_RenderLine(renderer, x1, y1, x1, y1 - arm);
+    }
 }
 
 static void draw_range_circles(AppState *app)
@@ -299,6 +335,109 @@ static void draw_max_range_circle(AppState *app)
         draw_circle_approx(app->renderer, rx, ry, r_px, 128);
 }
 
+/* Bearing sector (0..COVERAGE_BINS-1) of a point as seen from the reference. */
+static int coverage_bin(double ref_lat, double ref_lon, double lat, double lon)
+{
+    double north = lat - ref_lat;
+    double east  = (lon - ref_lon) * cos((ref_lat + lat) * 0.5 * M_PI / 180.0);
+    double brg   = atan2(east, north);
+    if (brg < 0.0) brg += 2.0 * M_PI;
+    int bin = (int)(brg * COVERAGE_BINS / (2.0 * M_PI));
+    return bin >= COVERAGE_BINS ? COVERAGE_BINS - 1 : bin;
+}
+
+/* Polar bar chart of the farthest aircraft seen in each bearing sector. */
+#define COVERAGE_ARC_STEPS 3
+
+static void draw_coverage_polygon(AppState *app)
+{
+    if (!app->show_coverage) return;
+
+    double ref_lat, ref_lon;
+    max_range_ref(app, &ref_lat, &ref_lon);
+
+    float cx, cy;
+    if (!geo_to_screen(&app->proj, ref_lat, ref_lon, &cx, &cy)) return;
+
+    const float px_per_km = km_to_px_at(&app->proj, 1.0, ref_lat);
+    const float step = (float)(2.0 * M_PI / (COVERAGE_BINS * COVERAGE_ARC_STEPS));
+
+    const Uint8 *f = app->config.col_coverage_fill;
+    SDL_FColor fill = { f[0] / 255.0f, f[1] / 255.0f, f[2] / 255.0f, f[3] / 255.0f };
+    SDL_Vertex verts[COVERAGE_BINS * COVERAGE_ARC_STEPS * 3];
+    int nv = 0;
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+
+    for (int i = 0; i < COVERAGE_BINS; i++) {
+        float r = (float)app->bearing_range_km[i] * px_per_km;
+        if (!(r > 0.0f)) continue;
+        SDL_FPoint prev = { 0, 0 };
+        for (int s = 0; s <= COVERAGE_ARC_STEPS; s++) {
+            float a = (float)(i * COVERAGE_ARC_STEPS + s) * step;
+            SDL_FPoint p = { cx + r * sinf(a), cy - r * cosf(a) };
+            if (s > 0) {
+                verts[nv++] = (SDL_Vertex){ { cx, cy }, fill, { 0, 0 } };
+                verts[nv++] = (SDL_Vertex){ prev,       fill, { 0, 0 } };
+                verts[nv++] = (SDL_Vertex){ p,          fill, { 0, 0 } };
+            }
+            prev = p;
+        }
+    }
+    if (nv > 0) SDL_RenderGeometry(app->renderer, NULL, verts, nv, NULL, 0);
+}
+
+void render_reset_coverage(AppState *app)
+{
+    app->max_range_km = 0.0;
+    memset(app->bearing_range_km, 0, sizeof(app->bearing_range_km));
+}
+
+/* Radar-style history: one small square per trail_interval_seconds, brightest
+   and largest for the newest, fading with age.  Points are bucketed on absolute
+   time so the dots stay put instead of sliding as the clock advances. */
+static void draw_trail_radar(AppState *app, const Aircraft *ac, const TrailBuffer *tb,
+                             bool ac_inactive, Uint64 now_ms)
+{
+    const float trail_s = app->config.trail_seconds;
+    const Uint64 interval_ms = (Uint64)(fmaxf(app->config.trail_interval_seconds, 0.5f) * 1000.0f);
+
+    float cur_x, cur_y;
+    bool have_cur = geo_to_screen(&app->proj, ac->lat, ac->lon, &cur_x, &cur_y);
+    const float min_gap = app->config.aircraft_dot_radius + 3.0f;
+
+    Uint64 last_bucket = (Uint64)-1;
+    for (int j = 0; j < tb->count; j++) {
+        int idx = (tb->head - tb->count + j + MAX_TRAIL_POINTS) % MAX_TRAIL_POINTS;
+        const TrailPoint *tp = &tb->pts[idx];
+
+        float age_s = (float)(now_ms - tp->ts_ms) / 1000.0f;
+        if (age_s > trail_s) continue;
+
+        Uint64 bucket = tp->ts_ms / interval_ms;
+        if (bucket == last_bucket) continue;
+        last_bucket = bucket;
+
+        float sx, sy;
+        if (!geo_to_screen(&app->proj, tp->lat, tp->lon, &sx, &sy)) continue;
+        if (have_cur && fabsf(sx - cur_x) < min_gap && fabsf(sy - cur_y) < min_gap) continue;
+
+        float t = 1.0f - age_s / trail_s;
+        Uint8 r, g, b;
+        if (ac_inactive) {
+            r = app->config.col_inactive[0];
+            g = app->config.col_inactive[1];
+            b = app->config.col_inactive[2];
+        } else {
+            track_color(&app->config, tp->alt_baro, &r, &g, &b);
+        }
+        SDL_SetRenderDrawColor(app->renderer, r, g, b, (Uint8)(60.0f + 195.0f * t));
+
+        float size = 2.0f + 2.0f * t;
+        SDL_FRect dot = { floorf(sx - size * 0.5f), floorf(sy - size * 0.5f), size, size };
+        SDL_RenderFillRect(app->renderer, &dot);
+    }
+}
+
 static void draw_trails(AppState *app)
 {
     const float trail_s = app->config.trail_seconds;
@@ -318,6 +457,11 @@ static void draw_trails(AppState *app)
 
         bool ac_inactive = ((float)(now_ms - ac->last_updated_ms) / 1000.0f)
                            >= app->config.inactive_seconds;
+
+        if (app->config.trail_radar) {
+            draw_trail_radar(app, ac, tb, ac_inactive, now_ms);
+            continue;
+        }
 
         float prev_sx = 0.0f, prev_sy = 0.0f;
         bool  have_prev = false;
@@ -346,14 +490,16 @@ static void draw_trails(AppState *app)
                     g = app->config.col_inactive[1];
                     b = app->config.col_inactive[2];
                 } else {
-                    altitude_color(tp->alt_baro, &r, &g, &b);
+                    track_color(&app->config, tp->alt_baro, &r, &g, &b);
                 }
                 SDL_SetRenderDrawColor(app->renderer, r, g, b, alpha);
 
-                /* Dotted segment: one point every 5 px (20% duty) */
                 float dx  = sx - prev_sx, dy = sy - prev_sy;
                 float len = sqrtf(dx * dx + dy * dy);
-                if (len >= 1.0f) {
+                if (app->config.trail_solid) {
+                    SDL_RenderLine(app->renderer, prev_sx, prev_sy, sx, sy);
+                } else if (len >= 1.0f) {
+                    /* Dotted segment: one point every 5 px (20% duty) */
                     float inv = 1.0f / len;
                     float nx  = dx * inv, ny = dy * inv;
                     SDL_FPoint pts[96];
@@ -441,7 +587,10 @@ static void draw_map_layer(SDL_Renderer *renderer,
 
     for (int i = 0; i < geo->npts; i++) {
         if (geo->pt_xs[i] < -9000.0f) continue;
-        draw_filled_circle(renderer, geo->pt_xs[i], geo->pt_ys[i], radius);
+        if (lc->point_ring)
+            draw_circle_approx(renderer, geo->pt_xs[i], geo->pt_ys[i], radius, 16);
+        else
+            draw_filled_circle(renderer, geo->pt_xs[i], geo->pt_ys[i], radius);
         if (name_font && geo->pt_names && geo->pt_names[i]) {
             TTF_Text *t = TTF_CreateText(engine, name_font, geo->pt_names[i], 0);
             if (t) {
@@ -504,18 +653,6 @@ void render_zoom_button_rects(int screen_w, int screen_h,
     *btn_out = (SDL_FRect){ x, y + BTN_SZ + BTN_GAP,   BTN_SZ, BTN_SZ };
 }
 
-void render_pan_button_rects(int screen_w, int screen_h, SDL_FRect out[4])
-{
-    float zoom_x  = (float)screen_w - BTN_MARGIN - BTN_SZ;
-    float dpad_cx = zoom_x - BTN_GAP - BTN_SZ - BTN_GAP - BTN_SZ * 0.5f;
-    float dpad_cy = (float)screen_h - BTN_MARGIN - BTN_SZ - BTN_GAP * 0.5f;
-
-    out[0] = (SDL_FRect){ dpad_cx - BTN_SZ * 0.5f,            dpad_cy - BTN_GAP * 0.5f - BTN_SZ, BTN_SZ, BTN_SZ };
-    out[1] = (SDL_FRect){ dpad_cx - BTN_SZ * 0.5f,            dpad_cy + BTN_GAP * 0.5f,           BTN_SZ, BTN_SZ };
-    out[2] = (SDL_FRect){ dpad_cx - BTN_SZ * 1.5f - BTN_GAP,  dpad_cy - BTN_SZ * 0.5f,            BTN_SZ, BTN_SZ };
-    out[3] = (SDL_FRect){ dpad_cx + BTN_SZ * 0.5f + BTN_GAP,  dpad_cy - BTN_SZ * 0.5f,            BTN_SZ, BTN_SZ };
-}
-
 void render_home_button_rect(int screen_w, int screen_h, SDL_FRect *out)
 {
     out->x = (float)screen_w - BTN_MARGIN - BTN_SZ;
@@ -536,6 +673,62 @@ void render_list_toggle_rect(int screen_w, SDL_FRect *out)
 {
     out->x = (float)screen_w - BTN_MARGIN - BTN_SZ;
     out->y = BTN_MARGIN;
+    out->w = BTN_SZ;
+    out->h = BTN_SZ;
+}
+
+void render_clock_toggle_rect(AppState *app, SDL_FRect *out)
+{
+    const float x = 6.0f, y = 4.0f;
+    if (app->clock_mode == CLOCK_MODE_FACE) {
+        *out = (SDL_FRect){ x, y, 192.0f, 194.0f };
+        return;
+    }
+
+    int text_w = 0, text_h = 0;
+    TTF_GetStringSize(app->clock_font, "00:00:00", 0, &text_w, &text_h);
+    *out = (SDL_FRect){ x, y, (float)text_w + 24.0f,
+                        (float)text_h + 40.0f };
+}
+
+void render_clock_occupied_rect(AppState *app, SDL_FRect *out)
+{
+    if (app->clock_mode == CLOCK_MODE_FACE) {
+        /* Clock face bounds with a small breathing margin for nearby labels. */
+        *out = (SDL_FRect){ 24.0f, 26.0f, 156.0f, 156.0f };
+        return;
+    }
+
+    time_t now = time(NULL);
+    struct tm *tm_info = localtime(&now);
+    char text[16] = "00:00";
+    if (tm_info) {
+        if (app->clock_mode == CLOCK_MODE_SECONDS)
+            strftime(text, sizeof(text), "%H:%M:%S", tm_info);
+        else
+            strftime(text, sizeof(text), "%H:%M", tm_info);
+    }
+
+    int text_w = 0, text_h = 0;
+    TTF_GetStringSize(app->clock_font, text, 0, &text_w, &text_h);
+    *out = (SDL_FRect){ 6.0f, 4.0f, (float)text_w + 12.0f,
+                        (float)text_h + 12.0f };
+}
+
+void render_night_button_rect(int screen_w, int screen_h, bool exit_shown, SDL_FRect *out)
+{
+    (void)screen_w;
+    out->x = BTN_MARGIN + (exit_shown ? BTN_SZ + BTN_GAP : 0.0f);
+    out->y = (float)screen_h - BTN_MARGIN - BTN_SZ;
+    out->w = BTN_SZ;
+    out->h = BTN_SZ;
+}
+
+/* Slot 0 = night, 1 = coverage toggle, 2 = coverage reset, left to right. */
+void render_bottom_button_rect(int slot, int screen_h, bool exit_shown, SDL_FRect *out)
+{
+    out->x = BTN_MARGIN + ((exit_shown ? 1.0f : 0.0f) + (float)slot) * (BTN_SZ + BTN_GAP);
+    out->y = (float)screen_h - BTN_MARGIN - BTN_SZ;
     out->w = BTN_SZ;
     out->h = BTN_SZ;
 }
@@ -589,14 +782,22 @@ static void draw_nav_buttons(AppState *app)
     draw_button(app, &btn_in,  "+");
     draw_button(app, &btn_out, "\xe2\x80\x93");  /* en-dash − */
 
-    SDL_FRect pan[4];
-    render_pan_button_rects(sw, sh, pan);
-    const char *pan_labels[4] = {
-        "\xe2\x86\x91", "\xe2\x86\x93",   /* ↑ ↓ */
-        "\xe2\x86\x90", "\xe2\x86\x92",   /* ← → */
-    };
-    for (int i = 0; i < 4; i++)
-        draw_button(app, &pan[i], pan_labels[i]);
+    SDL_FRect night;
+    render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
+    draw_button(app, &night, app->night_mode ? "DAY" : "NGT");
+
+    if (app->config.coverage_buttons) {
+        SDL_FRect cov, rst;
+        render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
+        render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
+        draw_button(app, &cov, "COV");
+        if (app->show_coverage) {
+            SDL_FRect inner = { cov.x + 3, cov.y + 3, cov.w - 6, cov.h - 6 };
+            SDL_SetRenderDrawColor(app->renderer, 80, 200, 255, 220);
+            SDL_RenderRect(app->renderer, &inner);
+        }
+        draw_button(app, &rst, "RST");
+    }
 
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
@@ -629,6 +830,8 @@ static void draw_nav_buttons(AppState *app)
 
 static void draw_list_toggle(AppState *app)
 {
+    if (!app->config.show_aircraft_list_button) return;
+
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
     SDL_FRect r;
     render_list_toggle_rect(app->proj.screen_w, &r);
@@ -733,7 +936,7 @@ static void draw_aircraft_list(AppState *app, Aircraft *snap, int count)
         const char *id = ac->flight[0] ? ac->flight : ac->hex;
 
         char alt_s[12] = "---";
-        if (!isnan(ac->alt_baro) && ac->alt_baro > -2000.0f) {
+        if (!f_isnan(ac->alt_baro) && ac->alt_baro > -2000.0f) {
             if (metric) snprintf(alt_s, sizeof(alt_s), "%dm",   (int)(ac->alt_baro * 0.3048f));
             else        snprintf(alt_s, sizeof(alt_s), "%d",    (int)ac->alt_baro);
         }
@@ -743,7 +946,7 @@ static void draw_aircraft_list(AppState *app, Aircraft *snap, int count)
             else        snprintf(spd_s, sizeof(spd_s), "%dkt",   (int)ac->gs);
         }
         char rssi_s[10] = "---";
-        if (!isnan(ac->rssi))
+        if (!f_isnan(ac->rssi))
             snprintf(rssi_s, sizeof(rssi_s), "%ddB", (int)ac->rssi);
 
         Uint8 a = (Uint8)SDL_max(80, (int)(ac->fade_alpha * 220.0f));
@@ -798,79 +1001,302 @@ static void draw_center_marker(AppState *app)
     SDL_RenderLine(app->renderer, sx, sy - arm, sx, sy + arm);
 }
 
+static void draw_clock_face(AppState *app, const struct tm *tm_info)
+{
+    const float cx = 102.0f, cy = 104.0f, radius = 72.0f;
+    SDL_Renderer *renderer = app->renderer;
+    const Uint8 *c = app->config.col_label;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], 170);
+    draw_circle_approx(renderer, cx, cy, radius, 96);
+    draw_circle_approx(renderer, cx, cy, radius * 0.72f, 60);
+
+    /* Minute marks around the dial; every fifth mark is an hour index. */
+    for (int i = 0; i < 60; i++) {
+        double angle = i * (2.0 * M_PI / 60.0);
+        float inner = (i % 5 == 0) ? radius - 12.0f : radius - 5.0f;
+        float outer = radius - 1.0f;
+        float sx = cx + sinf((float)angle) * inner;
+        float sy = cy - cosf((float)angle) * inner;
+        float ex = cx + sinf((float)angle) * outer;
+        float ey = cy - cosf((float)angle) * outer;
+        Uint8 alpha = (i % 5 == 0) ? 220 : 120;
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], alpha);
+        SDL_RenderLine(renderer, sx, sy, ex, ey);
+    }
+
+    double seconds = tm_info->tm_sec;
+    double minutes = tm_info->tm_min + seconds / 60.0;
+    double hours = (tm_info->tm_hour % 12) + minutes / 60.0;
+    double angles[] = { hours * M_PI / 6.0, minutes * M_PI / 30.0,
+                        seconds * M_PI / 30.0 };
+    float lengths[] = { radius * 0.43f, radius * 0.68f, radius * 0.78f };
+    for (int i = 0; i < 3; i++) {
+        float ex = cx + sinf((float)angles[i]) * lengths[i];
+        float ey = cy - cosf((float)angles[i]) * lengths[i];
+        Uint8 alpha = i == 2 ? 155 : 245;
+        SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], alpha);
+        SDL_RenderLine(renderer, cx, cy, ex, ey);
+    }
+    SDL_SetRenderDrawColor(renderer, c[0], c[1], c[2], 255);
+    draw_filled_circle(renderer, cx, cy, 3.0f);
+}
+
 static void draw_stats_overlay(AppState *app, int active, int total_seen)
 {
     time_t now = time(NULL);
     struct tm *tm_info = localtime(&now);
-    char time_str[32];
-    strftime(time_str, sizeof(time_str), "%Y-%m-%d  %H:%M:%S", tm_info);
+    if (!tm_info) return;
 
-    char line1[64], line2[64], line3[64], line4[64], line5[64];
-    snprintf(line1, sizeof(line1), "%s", time_str);
-    snprintf(line2, sizeof(line2), "%.4f \xc2\xb0%c  %.4f \xc2\xb0%c",
-             fabs(app->proj.center_lat),
-             app->proj.center_lat >= 0 ? 'N' : 'S',
-             fabs(app->proj.center_lon),
-             app->proj.center_lon >= 0 ? 'E' : 'W');
-    snprintf(line3, sizeof(line3), "Active: %d", active);
-    snprintf(line4, sizeof(line4), "Total seen: %d", total_seen);
+    char lines[4][64];
+    Uint8 line_colours[4][3];
+    int n = 0;
 
-    bool show_max = app->config.max_range_circle && app->max_range_km > 0.0;
-    if (show_max) {
-        if (app->config.units_metric)
-            snprintf(line5, sizeof(line5), "Max range: %.0f km", app->max_range_km);
-        else
-            snprintf(line5, sizeof(line5), "Max range: %.0f nm", app->max_range_km / 1.852f);
-    }
-
-    float x = 12.0f;
-    float y = 12.0f;
-    float line_h = app->config.font_size_pt * 1.6f;
-    int   n_lines = 4 + (show_max ? 1 : 0);
-
-    /* GPS status line */
-    char  gps_line[48] = "";
-    Uint8 gps_r = 140, gps_g = 140, gps_b = 140;
-    bool  show_gps = app->config.gps_enabled;
-    if (show_gps) {
-        n_lines++;
-        GPSFixStatus fix;
-        SDL_LockMutex(app->gps.gps_mutex);
-        fix = app->gps.fix_status;
-        SDL_UnlockMutex(app->gps.gps_mutex);
-        switch (fix) {
-        case GPS_STATUS_FIX:
-            snprintf(gps_line, sizeof(gps_line),
-                     app->gps.lock_enabled ? "GPS: Fix (locked)" : "GPS: Fix");
-            gps_r = 0; gps_g = 220; gps_b = 80;
-            break;
-        case GPS_STATUS_NO_FIX:
-            snprintf(gps_line, sizeof(gps_line), "GPS: No fix");
-            gps_r = 220; gps_g = 180; gps_b = 0;
-            break;
-        default:
-            snprintf(gps_line, sizeof(gps_line), "GPS: No device");
-            break;
+    if (app->config.stats_details) {
+        snprintf(lines[n], sizeof(lines[n]), "Active: %d", active);
+        line_colours[n][0] = 150; line_colours[n][1] = 170; line_colours[n][2] = 150;
+        n++;
+        snprintf(lines[n], sizeof(lines[n]), "Total seen: %d", total_seen);
+        line_colours[n][0] = 130; line_colours[n][1] = 160; line_colours[n][2] = 130;
+        n++;
+        if (app->config.max_range_circle && app->max_range_km > 0.0) {
+            if (app->config.units_metric)
+                snprintf(lines[n], sizeof(lines[n]), "Max range: %.0f km", app->max_range_km);
+            else
+                snprintf(lines[n], sizeof(lines[n]), "Max range: %.0f nm", app->max_range_km / 1.852f);
+            memcpy(line_colours[n], app->config.col_max_range, 3);
+            n++;
+        }
+        if (app->config.gps_enabled) {
+            GPSFixStatus fix;
+            SDL_LockMutex(app->gps.gps_mutex);
+            fix = app->gps.fix_status;
+            SDL_UnlockMutex(app->gps.gps_mutex);
+            switch (fix) {
+            case GPS_STATUS_FIX:
+                snprintf(lines[n], sizeof(lines[n]),
+                         app->gps.lock_enabled ? "GPS: Fix (locked)" : "GPS: Fix");
+                line_colours[n][0] = 0; line_colours[n][1] = 200; line_colours[n][2] = 80;
+                break;
+            case GPS_STATUS_NO_FIX:
+                snprintf(lines[n], sizeof(lines[n]), "GPS: No fix");
+                line_colours[n][0] = 200; line_colours[n][1] = 170; line_colours[n][2] = 0;
+                break;
+            default:
+                snprintf(lines[n], sizeof(lines[n]), "GPS: No device");
+                line_colours[n][0] = 130; line_colours[n][1] = 130; line_colours[n][2] = 130;
+                break;
+            }
+            n++;
         }
     }
 
-    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 140);
-    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
-    SDL_FRect box = { x - 6, y - 4, 300, line_h * (float)n_lines + 12 };
-    SDL_RenderFillRect(app->renderer, &box);
+    SDL_FRect clock_r;
+    render_clock_toggle_rect(app, &clock_r);
+    const float x = 12.0f, y = 10.0f;
+    const Uint8 *clock_col = app->config.col_label;
+    char clock_text[16];
+    clock_text[0] = '\0';
+    if (app->clock_mode == CLOCK_MODE_SECONDS)
+        strftime(clock_text, sizeof(clock_text), "%H:%M:%S", tm_info);
+    else if (app->clock_mode == CLOCK_MODE_MINUTES)
+        strftime(clock_text, sizeof(clock_text), "%H:%M", tm_info);
 
-    int row = 0;
-    draw_text(app, line1, x, y + line_h * row++, 200, 220, 200, 240);
-    draw_text(app, line2, x, y + line_h * row++, 180, 210, 255, 240);
-    draw_text(app, line3, x, y + line_h * row++, 200, 220, 200, 240);
-    draw_text(app, line4, x, y + line_h * row++, 160, 200, 160, 220);
-    if (show_max)
-        draw_text(app, line5, x, y + line_h * row++,
-                  app->config.col_max_range[0],
-                  app->config.col_max_range[1],
-                  app->config.col_max_range[2], 220);
-    if (show_gps)
-        draw_text(app, gps_line, x, y + line_h * row, gps_r, gps_g, gps_b, 240);
+    const float line_h = app->config.font_size_pt * 1.6f;
+    float detail_top = clock_r.y + clock_r.h + 8.0f;
+    if (app->clock_mode == CLOCK_MODE_FACE) {
+        draw_clock_face(app, tm_info);
+    } else {
+        draw_text_f(app, app->clock_font, clock_text,
+                    x, y,
+                    clock_col[0], clock_col[1], clock_col[2], 185);
+    }
+
+    for (int i = 0; i < n; i++) {
+        draw_text(app, lines[i], x, detail_top + line_h * (float)i,
+                  line_colours[i][0], line_colours[i][1], line_colours[i][2], 205);
+    }
+}
+
+/* Colour key for the altitude gradient, bottom-left above the buttons. */
+static void draw_altitude_legend(AppState *app)
+{
+    const float W = 160.0f, H = 8.0f;
+    const float x = 12.0f;
+    const float y = (float)app->proj.screen_h - 112.0f;
+    bool metric = app->config.units_metric;
+
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(app->renderer, 0, 0, 0, 140);
+    SDL_FRect back = { x - 6.0f, y - 5.0f, W + 62.0f, H + 34.0f };
+    SDL_RenderFillRect(app->renderer, &back);
+
+    for (int px = 0; px < (int)W; px++) {
+        float t = (float)px / (W - 1.0f);
+        Uint8 r, g, b;
+        altitude_color(t * 15000.0f / 0.3048f, &r, &g, &b);
+        SDL_SetRenderDrawColor(app->renderer, r, g, b, 255);
+        SDL_RenderLine(app->renderer, x + (float)px, y, x + (float)px, y + H);
+    }
+
+    static const char *const labels_m[]  = { "0", "5", "10", "15 km" };
+    static const char *const labels_ft[] = { "0", "FL150", "FL300", "FL450" };
+    static const float ticks_m[]  = { 0.0f, 1.0f / 3.0f, 2.0f / 3.0f, 1.0f };
+    static const float ticks_ft[] = { 0.0f, 0.3048f, 0.6096f, 0.9144f };
+    const char *const *labels = metric ? labels_m : labels_ft;
+    const float *ticks        = metric ? ticks_m  : ticks_ft;
+
+    for (int i = 0; i < 4; i++) {
+        int tw = 0;
+        TTF_GetStringSize(app->font, labels[i], 0, &tw, NULL);
+        float lx = x + ticks[i] * (W - 1.0f) - (i == 3 ? 0.0f : (float)tw * 0.5f);
+        if (lx < x - 2.0f) lx = x - 2.0f;
+        draw_text(app, labels[i], lx, y + H + 2.0f, 200, 220, 200, 230);
+    }
+}
+
+/* Pulsing red border and top banner while any aircraft is in emergency. */
+static void draw_emergency_alert(AppState *app, const Aircraft *snap, int count)
+{
+    if (!app->config.emergency_alert) return;
+
+    const Aircraft *first = NULL;
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        if (!snap[i].active || snap[i].fade_alpha < 0.2f) continue;
+        if (!aircraft_is_emergency(&snap[i])) continue;
+        if (!first) first = &snap[i];
+        n++;
+    }
+    if (!n) return;
+
+    float pulse = 0.5f + 0.5f * sinf((float)SDL_GetTicks() * 0.008f);
+    Uint8 a = (Uint8)(110.0f + 145.0f * pulse);
+    float sw = (float)app->proj.screen_w, sh = (float)app->proj.screen_h;
+
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(app->renderer, 255, 30, 30, a);
+    for (int i = 0; i < 5; i++) {
+        SDL_FRect r = { (float)i, (float)i, sw - 2.0f * (float)i, sh - 2.0f * (float)i };
+        SDL_RenderRect(app->renderer, &r);
+    }
+
+    char text[96];
+    snprintf(text, sizeof(text), "%s  %s", aircraft_emergency_text(first),
+             first->flight[0] ? first->flight : first->hex);
+    if (n > 1) {
+        size_t len = strlen(text);
+        snprintf(text + len, sizeof(text) - len, "  +%d", n - 1);
+    }
+
+    int tw = 0, th = 0;
+    TTF_GetStringSize(app->font, text, 0, &tw, &th);
+    SDL_FRect box = { (sw - (float)tw) * 0.5f - 12.0f, 8.0f, (float)tw + 24.0f, (float)th + 10.0f };
+    SDL_SetRenderDrawColor(app->renderer, 170, 0, 0, 235);
+    SDL_RenderFillRect(app->renderer, &box);
+    SDL_SetRenderDrawColor(app->renderer, 255, 255, 255, 255);
+    SDL_RenderRect(app->renderer, &box);
+    draw_text(app, text, box.x + 12.0f, box.y + 5.0f, 255, 255, 255, 255);
+}
+
+static void metar_ellipsis_to_fit(TTF_Font *font, char *text, size_t capacity,
+                                  float max_width)
+{
+    char full[METAR_MAX_RAW];
+    snprintf(full, sizeof(full), "%s", text);
+    size_t full_len = strlen(full);
+
+    for (size_t keep = full_len; keep > 0; keep--) {
+        size_t prefix = keep < full_len ? (keep > 3 ? keep - 3 : 0) : full_len;
+        if (prefix + 4 > capacity) continue;
+        memcpy(text, full, prefix);
+        memcpy(text + prefix, "...", 4);
+        int width = 0;
+        TTF_GetStringSize(font, text, 0, &width, NULL);
+        if ((float)width <= max_width) return;
+    }
+    text[0] = '\0';
+}
+
+/* Dim METAR text inline with the bottom-left display buttons. */
+static void draw_metar_overlay(AppState *app)
+{
+    if (!app->config.metar_airport[0] || !app->metar.mutex)
+        return;
+
+    char raw[METAR_MAX_RAW];
+    bool in_progress, last_fetch_ok;
+    SDL_LockMutex(app->metar.mutex);
+    snprintf(raw, sizeof(raw), "%s", app->metar.raw);
+    in_progress = app->metar.request_in_progress;
+    last_fetch_ok = app->metar.last_fetch_ok;
+    SDL_UnlockMutex(app->metar.mutex);
+
+    /* Start after the rightmost bottom-left button that is currently shown. */
+    float x = BTN_MARGIN;
+    if (app->config.show_exit_button)
+        x += BTN_SZ + BTN_GAP;
+    if (app->config.show_buttons) {
+        x += BTN_SZ + BTN_GAP; /* NGT / DAY */
+        if (app->config.coverage_buttons)
+            x += 2.0f * (BTN_SZ + BTN_GAP); /* COV and RST */
+    }
+    x += BTN_GAP;
+
+    const float available_w = (float)app->proj.screen_w - BTN_MARGIN - x;
+    if (available_w <= 0.0f) return;
+
+    char lines[2][METAR_MAX_RAW] = {{0}};
+    char words[METAR_MAX_RAW];
+    snprintf(words, sizeof(words), "%s", raw[0] ? raw :
+             (in_progress ? "Fetching METAR" : "METAR unavailable"));
+    char *tokens[METAR_MAX_RAW / 2 + 1];
+    int token_count = 0;
+    char *save = NULL;
+    for (char *word = strtok_r(words, " \t", &save);
+         word && token_count < (int)SDL_arraysize(tokens);
+         word = strtok_r(NULL, " \t", &save))
+        tokens[token_count++] = word;
+
+    /* Split by METAR groups (space-separated sections), not by line width,
+       so both rows carry an even share of the report. */
+    int split = (token_count + 1) / 2;
+    for (int i = 0; i < token_count; i++) {
+        int row = i < split ? 0 : 1;
+        size_t used = strlen(lines[row]);
+        snprintf(lines[row] + used, sizeof(lines[row]) - used, "%s%s",
+                 used ? " " : "", tokens[i]);
+    }
+    for (int row = 0; row < 2; row++) {
+        int width = 0;
+        TTF_GetStringSize(app->metar_font, lines[row], 0, &width, NULL);
+        if ((float)width > available_w)
+            metar_ellipsis_to_fit(app->metar_font, lines[row], sizeof(lines[row]), available_w);
+    }
+
+    const Uint8 *label = app->config.col_label;
+    Uint8 r = (Uint8)((unsigned)label[0] * 65 / 100);
+    Uint8 g = (Uint8)((unsigned)label[1] * 65 / 100);
+    Uint8 b = (Uint8)((unsigned)label[2] * 65 / 100);
+    Uint8 alpha = last_fetch_ok || raw[0] == '\0' ? 210 : 145;
+    const float line_h = (float)TTF_GetFontHeight(app->metar_font) + 1.0f;
+    int line_count = lines[1][0] ? 2 : (lines[0][0] ? 1 : 0);
+    float y = (float)app->proj.screen_h - BTN_MARGIN - BTN_SZ +
+              ((float)BTN_SZ - line_h * (float)line_count) * 0.5f;
+    for (int i = 0; i < line_count; i++)
+        draw_text_f(app, app->metar_font, lines[i], x,
+                    y + line_h * (float)i, r, g, b, alpha);
+}
+
+static void draw_night_filter(AppState *app)
+{
+    if (!app->night_mode) return;
+    const Uint8 *f = app->config.col_night_filter;
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_MOD);
+    SDL_SetRenderDrawColor(app->renderer, f[0], f[1], f[2], 255);
+    SDL_RenderFillRect(app->renderer, NULL);
+    SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
 }
 
 void render_frame(AppState *app)
@@ -893,18 +1319,21 @@ void render_frame(AppState *app)
     SDL_UnlockMutex(app->aircraft_list.mutex);
     
     /* Update running max-seen-distance (km) from every aircraft with a position. */
-    if (cfg->max_range_circle) {
+    {
         double ref_lat, ref_lon;
         max_range_ref(app, &ref_lat, &ref_lon);
         for (int i = 0; i < snap_count; i++) {
             const Aircraft *ac = &snapshot[i];
-            if (!ac->has_position) continue;
+            if (!ac->has_position || d_isnan(ac->lat) || d_isnan(ac->lon)) continue;
             double d = dist_km(ref_lat, ref_lon, ac->lat, ac->lon);
-            if ((d > 0) && (d < 10000) && (d > app->max_range_km))
-            {
+            if (d_isnan(d) || d <= 0 || d >= 10000) continue;
+            if (d > app->max_range_km) {
                 printf("maxrange update: %f km by %i (%f,%f to %f,%f)\n", d, i, ref_lat, ref_lon, ac->lat, ac->lon);
                 app->max_range_km = d;
             }
+            int bin = coverage_bin(ref_lat, ref_lon, ac->lat, ac->lon);
+            if (d > app->bearing_range_km[bin])
+                app->bearing_range_km[bin] = d;
         }
     }
     
@@ -924,6 +1353,7 @@ void render_frame(AppState *app)
     draw_crosshair(app);
     draw_range_circles(app);
     draw_max_range_circle(app);
+    draw_coverage_polygon(app);
     draw_center_marker(app);
 
     /* 4. Trails (drawn under their own lock, before dots) */
@@ -956,17 +1386,18 @@ void render_frame(AppState *app)
             dg = cfg->col_inactive[1];
             db = cfg->col_inactive[2];
         } else {
-            altitude_color(ac->alt_baro, &dr, &dg, &db);
+            track_color(cfg, ac->alt_baro, &dr, &dg, &db);
         }
         SDL_SetRenderDrawColor(app->renderer, dr, dg, db, alpha);
-        draw_filled_circle(app->renderer, sx, sy, cfg->aircraft_dot_radius);
+        draw_symbol(app->renderer, cfg, sx, sy,
+                    app->selected_hex[0] && strcmp(app->selected_hex, ac->hex) == 0);
 
-        if (ac->track >= 1.0f) {
+        if (!f_isnan(ac->track) && ac->track >= 1.0f) {
             /* Line length proportional to ground speed;
                heading_line_length is the reference length at 500 kt.
                Uses > 0 rather than !isnan: ordered comparisons return false
                for NaN at the hardware level even under -ffast-math. */
-            float line_len = (ac->gs > 1.0f)
+            float line_len = (!f_isnan(ac->gs) && ac->gs > 1.0f)
                            ? cfg->heading_line_length * ac->gs / 500.0f
                            : 0.0f;
 
@@ -1016,7 +1447,23 @@ void render_frame(AppState *app)
         }
     }
 
-    /* 7. Labels */
+    /* 7. Labels — farthest first so the nearest aircraft is drawn on top.
+       Only the nearest label_full_count aircraft get the full label. */
+    double ref_lat = cfg->center_lat, ref_lon = cfg->center_lon;
+    if (cfg->gps_enabled) {
+        SDL_LockMutex(app->gps.gps_mutex);
+        if (app->gps.fix_status == GPS_STATUS_FIX) {
+            ref_lat = app->gps.lat;
+            ref_lon = app->gps.lon;
+        }
+        SDL_UnlockMutex(app->gps.gps_mutex);
+    }
+
+    int    order[AIRCRAFT_MAX];
+    double lab_dist[AIRCRAFT_MAX];
+    float  lab_x[AIRCRAFT_MAX], lab_y[AIRCRAFT_MAX];
+    int    lab_n = 0;
+
     for (int i = 0; i < snap_count; i++) {
         const Aircraft *ac = &snapshot[i];
         if (!ac->has_position) continue;
@@ -1027,16 +1474,95 @@ void render_frame(AppState *app)
         float sx, sy;
         if (!geo_to_screen(&app->proj, ac->lat, ac->lon, &sx, &sy)) continue;
 
-        render_label(&app->label_cache, app->font, app->renderer,
-                     app->text_engine, ac,
-                     sx, sy - cfg->aircraft_dot_radius - 2.0f,
-                     cfg->units_metric);
+        lab_dist[i] = dist_km(ref_lat, ref_lon, ac->lat, ac->lon);
+        lab_x[i] = sx;
+        lab_y[i] = sy;
+
+        int k = lab_n++;
+        while (k > 0 && lab_dist[order[k - 1]] < lab_dist[i]) {
+            order[k] = order[k - 1];
+            k--;
+        }
+        order[k] = i;
     }
+
+    /* Priority for label space: emergencies, the selected aircraft, then
+       nearest first.  Drawing runs in reverse so the important ones end up on top. */
+    int prio[AIRCRAFT_MAX], prio_n = 0;
+    int rank_of[AIRCRAFT_MAX];
+    for (int k = 0; k < lab_n; k++)
+        rank_of[order[lab_n - 1 - k]] = k;   /* 0 = nearest */
+
+    for (int pass = 0; pass < 3; pass++) {
+        for (int k = lab_n - 1; k >= 0; k--) {
+            int i = order[k];
+            const Aircraft *ac = &snapshot[i];
+            bool emerg = aircraft_is_emergency(ac);
+            bool sel   = app->selected_hex[0] && strcmp(app->selected_hex, ac->hex) == 0;
+            int  p     = emerg ? 0 : (sel ? 1 : 2);
+            if (p == pass) prio[prio_n++] = i;
+        }
+    }
+
+    label_cache_begin_frame(&app->label_cache);
+
+    LabelItem items[AIRCRAFT_MAX];
+    int       item_ac[AIRCRAFT_MAX];
+    bool      item_sel[AIRCRAFT_MAX];
+    int       item_n = 0;
+
+    for (int pi = 0; pi < prio_n; pi++) {
+        int i = prio[pi];
+        const Aircraft *ac = &snapshot[i];
+        bool selected = app->selected_hex[0] && strcmp(app->selected_hex, ac->hex) == 0;
+        bool compact = cfg->label_full_count > 0 &&
+                       rank_of[i] >= cfg->label_full_count &&
+                       !aircraft_is_emergency(ac) && !selected;
+
+        float w, h;
+        LabelEntry *entry = label_prepare(&app->label_cache, app->label_font,
+                                          app->text_engine, ac, cfg,
+                                          ref_lat, ref_lon, compact, selected, &w, &h);
+        if (!entry) continue;
+
+        LabelItem *it = &items[item_n];
+        it->entry = entry;
+        it->dot_x = lab_x[i];
+        it->dot_y = lab_y[i];
+        it->tip_x = it->dot_x;
+        it->tip_y = it->dot_y;
+        if (!f_isnan(ac->track) && !f_isnan(ac->gs) &&
+            ac->track >= 1.0f && ac->track <= 360.0f && ac->gs > 1.0f && ac->gs < 2000.0f) {
+            float line_len = cfg->heading_line_length * ac->gs / 500.0f;
+            if (line_len >= 2.0f) {
+                double track_rad = ac->track * M_PI / 180.0;
+                it->tip_x += (float)(sin(track_rad) * line_len);
+                it->tip_y -= (float)(cos(track_rad) * line_len);
+            }
+        }
+        it->w = w;
+        it->h = h;
+        item_ac[item_n]  = i;
+        item_sel[item_n] = selected;
+        item_n++;
+    }
+
+    SDL_FRect clock_occupied;
+    render_clock_occupied_rect(app, &clock_occupied);
+    label_layout(items, item_n, app->proj.screen_w, app->proj.screen_h,
+                 cfg->aircraft_dot_radius, cfg->label_declutter,
+                 &clock_occupied);
+
+    for (int k = item_n - 1; k >= 0; k--)
+        label_draw(&items[k], app->renderer, &snapshot[item_ac[k]], cfg,
+                   cfg->aircraft_dot_radius, item_sel[k]);
 
     label_cache_prune(&app->label_cache, snapshot, snap_count);
 
     /* 7. Stats overlay — active = only aircraft drawn on map */
     draw_stats_overlay(app, with_pos, app->aircraft_list.total_seen);
+    if (cfg->show_altitude_legend && cfg->altitude_color) draw_altitude_legend(app);
+    draw_emergency_alert(app, snapshot, snap_count);
 
     /* 8. Aircraft list panel — only aircraft visible within the viewport */
     int draw_count = 0;
@@ -1049,9 +1575,15 @@ void render_frame(AppState *app)
     }
     draw_aircraft_list(app, snapshot, draw_count);
 
+    /* Keep the METAR above the map and clear of the top-right toggle button. */
+    draw_metar_overlay(app);
+
     /* 9. Buttons (drawn on top of list panel) */
     draw_nav_buttons(app);
 
-    /* 9. Present */
+    /* 10. Night filter dims everything drawn above */
+    draw_night_filter(app);
+
+    /* 11. Present */
     SDL_RenderPresent(app->renderer);
 }

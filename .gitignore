@@ -15,3 +15,6 @@ cmake-build-*
 build
 .claude
 CLAUDE.md
+
+# private overrides (real coordinates etc.), run with: build/adsb-radar my.local.ini
+*.local.ini

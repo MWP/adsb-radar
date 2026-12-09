@@ -10,7 +10,6 @@
 
 #define ZOOM_FACTOR_IN  1.15f
 #define ZOOM_FACTOR_OUT (1.0f / 1.15f)
-#define PAN_STEP        80.0f
 
 void input_init(InputState *s)
 {
@@ -49,7 +48,34 @@ static int find_finger(const InputState *s, SDL_FingerID id)
     return -1;
 }
 
-/* Returns true if (x,y) hit a button and the action was applied. */
+#define TAP_SLOP 8.0f
+
+/* Toggle the pinned full label on the aircraft under (x,y); true if one was hit. */
+static bool select_aircraft_at(AppState *app, float x, float y)
+{
+    char hex[7];
+    if (!label_hit_test(&app->label_cache, x, y, hex)) return false;
+    if (strcmp(app->selected_hex, hex) == 0)
+        app->selected_hex[0] = '\0';
+    else
+        memcpy(app->selected_hex, hex, sizeof(app->selected_hex));
+    return true;
+}
+
+static void tap_begin(InputState *s, float x, float y)
+{
+    s->tap_candidate = true;
+    s->tap_x = x;
+    s->tap_y = y;
+}
+
+static void tap_track(InputState *s, float x, float y)
+{
+    if (!s->tap_candidate) return;
+    if (fabsf(x - s->tap_x) > TAP_SLOP || fabsf(y - s->tap_y) > TAP_SLOP)
+        s->tap_candidate = false;
+}
+
 /* Returns true if a button was hit. projection_changed is set to true only
    when the hit requires the map geometry to be reprojected. */
 static bool check_buttons(AppState *app, float x, float y,
@@ -57,11 +83,21 @@ static bool check_buttons(AppState *app, float x, float y,
 {
     int sw = app->proj.screen_w, sh = app->proj.screen_h;
 
-    /* List toggle — always active regardless of show_buttons */
-    SDL_FRect list_r;
-    render_list_toggle_rect(sw, &list_r);
-    if (point_in_rect(x, y, &list_r)) {
-        app->ac_list_open = !app->ac_list_open;
+    /* List toggle — independent of show_buttons, but opt-in. */
+    if (app->config.show_aircraft_list_button) {
+        SDL_FRect list_r;
+        render_list_toggle_rect(sw, &list_r);
+        if (point_in_rect(x, y, &list_r)) {
+            app->ac_list_open = !app->ac_list_open;
+            return true;
+        }
+    }
+
+    /* The clock display is also a touch/click zone for cycling its modes. */
+    SDL_FRect clock_r;
+    render_clock_toggle_rect(app, &clock_r);
+    if (point_in_rect(x, y, &clock_r)) {
+        app->clock_mode = (ClockMode)((app->clock_mode + 1) % CLOCK_MODE_COUNT);
         return true;
     }
 
@@ -82,12 +118,17 @@ static bool check_buttons(AppState *app, float x, float y,
     if (point_in_rect(x, y, &btn_in))  { projection_zoom(&app->proj, ZOOM_FACTOR_IN);  *projection_changed = true; return true; }
     if (point_in_rect(x, y, &btn_out)) { projection_zoom(&app->proj, ZOOM_FACTOR_OUT); *projection_changed = true; return true; }
 
-    SDL_FRect pan[4];
-    render_pan_button_rects(sw, sh, pan);
-    if (point_in_rect(x, y, &pan[0])) { projection_pan(&app->proj,  0.0f,     PAN_STEP); *projection_changed = true; return true; }
-    if (point_in_rect(x, y, &pan[1])) { projection_pan(&app->proj,  0.0f,    -PAN_STEP); *projection_changed = true; return true; }
-    if (point_in_rect(x, y, &pan[2])) { projection_pan(&app->proj,  PAN_STEP,  0.0f);    *projection_changed = true; return true; }
-    if (point_in_rect(x, y, &pan[3])) { projection_pan(&app->proj, -PAN_STEP,  0.0f);    *projection_changed = true; return true; }
+    SDL_FRect night;
+    render_night_button_rect(sw, sh, app->config.show_exit_button, &night);
+    if (point_in_rect(x, y, &night)) { app->night_mode = !app->night_mode; return true; }
+
+    if (app->config.coverage_buttons) {
+        SDL_FRect cov, rst;
+        render_bottom_button_rect(1, sh, app->config.show_exit_button, &cov);
+        render_bottom_button_rect(2, sh, app->config.show_exit_button, &rst);
+        if (point_in_rect(x, y, &cov)) { app->show_coverage = !app->show_coverage; return true; }
+        if (point_in_rect(x, y, &rst)) { render_reset_coverage(app); return true; }
+    }
 
     SDL_FRect home;
     render_home_button_rect(sw, sh, &home);
@@ -127,6 +168,7 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
                 s->drag_on_button = false;
                 s->drag_last_x  = mx;
                 s->drag_last_y  = my;
+                tap_begin(s, mx, my);
             }
         }
         break;
@@ -134,6 +176,9 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (ev->button.button == SDL_BUTTON_LEFT &&
             ev->button.which != SDL_TOUCH_MOUSEID) {
+            if (s->tap_candidate && select_aircraft_at(app, ev->button.x, ev->button.y))
+                dirty = true;
+            s->tap_candidate = false;
             s->dragging     = false;
             s->drag_on_button = false;
         }
@@ -142,6 +187,7 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
     case SDL_EVENT_MOUSE_MOTION:
         if (s->dragging && !s->drag_on_button &&
             ev->motion.which != SDL_TOUCH_MOUSEID) {
+            tap_track(s, ev->motion.x, ev->motion.y);
             float dx = ev->motion.x - s->drag_last_x;
             float dy = ev->motion.y - s->drag_last_y;
             projection_pan(&app->proj, dx, dy);
@@ -180,6 +226,8 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
             s->finger_y[0]  = fy;
             s->finger_count = 1;
             s->dragging     = !s->drag_on_button;
+            if (!s->drag_on_button) tap_begin(s, fx, fy);
+            else                    s->tap_candidate = false;
 
         } else if (s->finger_count == 1) {
             /* Second finger: switch to pinch */
@@ -188,6 +236,7 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
             s->finger_y[1]  = fy;
             s->finger_count = 2;
             s->dragging     = false;
+            s->tap_candidate = false;
             s->pinch_last_dist = pinch_dist(s);
         }
         break;
@@ -203,6 +252,7 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
         float fy = finger_screen_y(&ev->tfinger, sh);
 
         if (s->finger_count == 1 && s->dragging) {
+            tap_track(s, fx, fy);
             float dx = fx - s->finger_x[idx];
             float dy = fy - s->finger_y[idx];
             projection_pan(&app->proj, dx, dy);
@@ -258,6 +308,9 @@ bool input_handle_event(InputState *s, AppState *app, const SDL_Event *ev)
             s->dragging     = true;
             s->drag_on_button = false;
         } else {
+            if (s->tap_candidate && select_aircraft_at(app, s->finger_x[idx], s->finger_y[idx]))
+                dirty = true;
+            s->tap_candidate  = false;
             s->finger_count   = 0;
             s->dragging       = false;
             s->drag_on_button = false;

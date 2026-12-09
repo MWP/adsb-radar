@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app_state.h"
+#include "aircraft_db.h"
 #include "network.h"
 #include "gps.h"
 #include "map_geojson.h"
@@ -9,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <math.h>
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
@@ -69,6 +71,9 @@ static bool init_sdl(AppState *app)
         return false;
     }
 
+    /* This is a touch-first display; don't leave an idle mouse pointer in view. */
+    SDL_HideCursor();
+
     /* Try best available renderer */
     app->renderer = SDL_CreateRenderer(app->window, NULL);
     if (!app->renderer) {
@@ -113,11 +118,55 @@ static bool init_ttf(AppState *app)
         return false;
     }
 
+    /* Oversized monospace digits keep the clock legible from across a room. */
+    {
+        float size = fmaxf(30.0f, fminf(64.0f, app->config.font_size_pt * 3.5f));
+        const char *candidates[] = {
+            "assets/fonts/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        };
+        for (size_t i = 0; i < SDL_arraysize(candidates) && !app->clock_font; i++)
+            app->clock_font = TTF_OpenFont(candidates[i], size);
+        if (!app->clock_font) app->clock_font = app->font;
+    }
+
     app->text_engine = TTF_CreateRendererTextEngine(app->renderer);
     if (!app->text_engine) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
                      "TTF_CreateRendererTextEngine failed: %s", SDL_GetError());
         return false;
+    }
+
+    /* Label font — monospace radar style; falls back through common system
+       monospace fonts, then to the main font */
+    {
+        float size = app->config.label_font_size_pt > 0.0f
+                     ? app->config.label_font_size_pt
+                     : app->config.font_size_pt;
+        const char *candidates[] = {
+            app->config.label_font_path[0] ? app->config.label_font_path : NULL,
+            "assets/fonts/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+            "/System/Library/Fonts/Menlo.ttc",
+        };
+        app->label_font = NULL;
+        for (size_t i = 0; i < SDL_arraysize(candidates) && !app->label_font; i++) {
+            if (!candidates[i]) continue;
+            app->label_font = TTF_OpenFont(candidates[i], size);
+            if (app->label_font)
+                SDL_Log("Label font: %s (%.1f pt, fixed width: %s)", candidates[i],
+                        size, TTF_FontIsFixedWidth(app->label_font) ? "yes" : "no");
+            else
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "Label font '%s' not usable: %s", candidates[i], SDL_GetError());
+        }
+        if (!app->label_font) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "No monospace label font found; using main font");
+            app->label_font = app->font;
+        }
     }
 
     /* List font — separate path/size or fall back to main font */
@@ -130,6 +179,11 @@ static bool init_ttf(AppState *app)
     app->list_font = TTF_OpenFont(lpath, lsize);
     if (!app->list_font)
         app->list_font = app->font;   /* silent fallback */
+
+    app->metar_font = TTF_OpenFont(app->config.font_path,
+                                    app->config.font_size_pt * 1.15f);
+    if (!app->metar_font)
+        app->metar_font = app->font;
 
     return true;
 }
@@ -216,8 +270,13 @@ bool app_state_init(AppState *app, int argc, char **argv)
 
     aircraft_list_init(&app->aircraft_list);
     label_cache_init(&app->label_cache);
+    app->night_mode = app->config.night_mode;
+    app->clock_mode = CLOCK_MODE_MINUTES;
+    aircraft_db_load(app->config.aircraft_db_path);
     input_init(&app->input);
     app->max_range_km = 0;
+    memset(app->bearing_range_km, 0, sizeof(app->bearing_range_km));
+    app->show_coverage = app->config.coverage_polygon;
 
     /* GPS state */
     memset(&app->gps, 0, sizeof(app->gps));
@@ -227,6 +286,11 @@ bool app_state_init(AppState *app, int argc, char **argv)
     app->gps.last_centred_lat = 1000.0;
     app->gps.last_centred_lon = 1000.0;
     app->gps_thread           = NULL;
+
+    /* METAR state is only displayed when an airport is configured. */
+    app->metar.mutex = SDL_CreateMutex();
+    app->metar.request_in_progress = app->config.metar_airport[0] != '\0';
+    app->metar_thread = NULL;
 
     load_map(app);
 
@@ -249,6 +313,31 @@ bool app_state_init(AppState *app, int argc, char **argv)
                         "GPS thread failed: %s", SDL_GetError());
             free(gps_args);
         }
+    }
+
+    /* METAR uses an independent thread so HTTPS requests never delay aircraft polling. */
+    if (app->config.metar_airport[0] && app->metar.mutex) {
+        MetarThreadArgs *metar_args = malloc(sizeof(MetarThreadArgs));
+        if (metar_args) {
+            metar_args->config = &app->config;
+            metar_args->metar = &app->metar;
+            metar_args->quit_mutex = app->quit_mutex;
+            metar_args->wake_cond = app->wake_cond;
+            metar_args->quit = &app->quit;
+            app->metar_thread = SDL_CreateThread(metar_thread_func, "metar", metar_args);
+            if (!app->metar_thread) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "METAR thread failed: %s", SDL_GetError());
+                free(metar_args);
+                app->metar.request_in_progress = false;
+            }
+        } else {
+            app->metar.request_in_progress = false;
+        }
+    } else if (app->config.metar_airport[0]) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "METAR state mutex unavailable; METAR display disabled");
+        app->metar.request_in_progress = false;
     }
 
     /* Start network thread */
@@ -274,7 +363,7 @@ bool app_state_init(AppState *app, int argc, char **argv)
 void app_state_destroy(AppState *app)
 {
     /* Signal all background threads to quit */
-    if (app->net_thread || app->gps_thread) {
+    if (app->net_thread || app->gps_thread || app->metar_thread) {
         SDL_LockMutex(app->quit_mutex);
         app->quit = true;
         SDL_BroadcastCondition(app->wake_cond);   /* wakes both net and gps threads */
@@ -287,17 +376,26 @@ void app_state_destroy(AppState *app)
             SDL_WaitThread(app->net_thread, NULL);
             app->net_thread = NULL;
         }
+        if (app->metar_thread) {
+            SDL_WaitThread(app->metar_thread, NULL);
+            app->metar_thread = NULL;
+        }
     }
 
     if (app->gps.gps_mutex) {
         SDL_DestroyMutex(app->gps.gps_mutex);
         app->gps.gps_mutex = NULL;
     }
+    if (app->metar.mutex) {
+        SDL_DestroyMutex(app->metar.mutex);
+        app->metar.mutex = NULL;
+    }
 
     if (app->wake_cond)  { SDL_DestroyCondition(app->wake_cond);  app->wake_cond  = NULL; }
     if (app->quit_mutex) { SDL_DestroyMutex(app->quit_mutex);     app->quit_mutex = NULL; }
 
     label_cache_destroy(&app->label_cache);
+    aircraft_db_free();
     aircraft_list_destroy(&app->aircraft_list);
 
     for (int i = 0; i < app->map_layer_count; i++) {
@@ -316,9 +414,21 @@ void app_state_destroy(AppState *app)
             TTF_CloseFont(mf);
         app->map_layer_fonts[i] = NULL;
     }
+    if (app->label_font && app->label_font != app->font) {
+        TTF_CloseFont(app->label_font);
+        app->label_font = NULL;
+    }
+    if (app->clock_font && app->clock_font != app->font) {
+        TTF_CloseFont(app->clock_font);
+        app->clock_font = NULL;
+    }
     if (app->list_font && app->list_font != app->font) {
         TTF_CloseFont(app->list_font);
         app->list_font = NULL;
+    }
+    if (app->metar_font && app->metar_font != app->font) {
+        TTF_CloseFont(app->metar_font);
+        app->metar_font = NULL;
     }
     if (app->font) {
         TTF_CloseFont(app->font);

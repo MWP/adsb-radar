@@ -5,6 +5,8 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 include(FetchContent)
 include(ExternalProject)
 
@@ -55,19 +57,38 @@ set(ENABLE_CJSON_TEST            OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(cjson)
 
+if(APPLE)
+    set(_build_readsb_default OFF)
+else()
+    set(_build_readsb_default ON)
+endif()
+option(BUILD_READSB "Build the bundled readsb decoder (Linux only)" ${_build_readsb_default})
+
 # ── readsb v3.16.15 ──────────────────────────────────────────────────────────
 # Makefile project — built out-of-band via ExternalProject, no SDR hardware,
 # no ncurses (DISABLE_INTERACTIVE=yes).  Requires: libzstd-dev zlib1g-dev
+if(BUILD_READSB)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(RTLSDR_CHECK QUIET librtlsdr)
+if(NOT RTLSDR_CHECK_FOUND)
+    message(FATAL_ERROR
+        "librtlsdr not found, but the bundled readsb needs it.\n"
+        "  Debian/Ubuntu: sudo apt install librtlsdr-dev\n"
+        "  Fedora:        sudo dnf install rtl-sdr-devel\n"
+        "  Arch:          sudo pacman -S rtl-sdr\n"
+        "Or skip readsb entirely with -DBUILD_READSB=OFF.")
+endif()
 ExternalProject_Add(readsb_ext
     URL      https://github.com/wiedehopf/readsb/archive/refs/tags/v3.16.15.tar.gz
     URL_HASH SHA256=7a8c3886c6c548578e9a65f7b45a993bcd49aa52f70d5bffe1e76b4cbca9998f
     BUILD_IN_SOURCE  TRUE
     CONFIGURE_COMMAND ""
-    BUILD_COMMAND     ${CMAKE_MAKE_PROGRAM} DISABLE_INTERACTIVE=yes AIRCRAFT_HASH_BITS=11 RTLSDR=yes "OPTIMIZE=-O3 -march=native"
+    BUILD_COMMAND     ${CMAKE_MAKE_PROGRAM} DISABLE_INTERACTIVE=yes AIRCRAFT_HASH_BITS=11 RTLSDR=yes "OPTIMIZE=-O3 -march=native -Wno-error"
     INSTALL_COMMAND   ${CMAKE_COMMAND} -E copy <SOURCE_DIR>/readsb ${CMAKE_BINARY_DIR}/readsb
     USES_TERMINAL_DOWNLOAD TRUE
     USES_TERMINAL_BUILD    TRUE
 )
+endif()
 
 # ── Application target ───────────────────────────────────────────────────────
 file(GLOB SOURCES "src/*.c")
@@ -91,6 +112,17 @@ target_link_libraries(adsb-radar PRIVATE
 # dlopen; they must be in the process image at startup or SDL_Init fails.
 # --push-state/--pop-state scopes --no-as-needed to just these two libraries.
 if(UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBINPUT_CHECK QUIET libinput)
+    pkg_check_modules(LIBUDEV_CHECK QUIET libudev)
+    if(NOT LIBINPUT_CHECK_FOUND OR NOT LIBUDEV_CHECK_FOUND)
+        message(FATAL_ERROR
+            "libinput and/or libudev development files not found.\n"
+            "  Debian/Ubuntu: sudo apt install libinput-dev libudev-dev\n"
+            "  Fedora:        sudo dnf install libinput-devel systemd-devel\n"
+            "  Arch:          sudo pacman -S libinput systemd-libs\n"
+            "Or run ./scripts/prepare.sh")
+    endif()
     target_link_options(adsb-radar PRIVATE
         "-Wl,--push-state,--no-as-needed,-linput,-ludev,--pop-state")
 endif()
@@ -108,7 +140,9 @@ target_link_options(adsb-radar PRIVATE
     $<$<CONFIG:Release>:-flto=auto -O3>
 )
 
-add_dependencies(adsb-radar readsb_ext)
+if(BUILD_READSB)
+    add_dependencies(adsb-radar readsb_ext)
+endif()
 
 # ── RPi AArch64 flags (applied after target exists) ─────────────────────────
 include(cmake/rpi_flags.cmake)

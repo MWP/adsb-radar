@@ -305,7 +305,7 @@ airport = EHAM
 refresh_interval_minutes = 10
 ```
 
-The latest raw report is fetched from the Aviation Weather Center API in a separate background thread, so a slow request does not interrupt aircraft updates. The panel shows the report's fetch time in UTC; on a failed refresh the last successful report remains visible and is marked `STALE`. This requires `curl` and an internet connection. Leave `airport` empty to hide the panel.
+The latest raw report is fetched from the Aviation Weather Center API in a separate background thread, so a slow request does not interrupt aircraft updates. On a failed refresh, the last successful report remains visible in a dimmer style. This requires `curl` and an internet connection. Leave `airport` empty to hide the report.
 
 ---
 

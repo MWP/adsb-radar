@@ -829,6 +829,8 @@ static void draw_nav_buttons(AppState *app)
 
 static void draw_list_toggle(AppState *app)
 {
+    if (!app->config.show_aircraft_list_button) return;
+
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
     SDL_FRect r;
     render_list_toggle_rect(app->proj.screen_w, &r);

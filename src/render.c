@@ -1200,6 +1200,25 @@ static void draw_emergency_alert(AppState *app, const Aircraft *snap, int count)
     draw_text(app, text, box.x + 12.0f, box.y + 5.0f, 255, 255, 255, 255);
 }
 
+static void metar_ellipsis_to_fit(TTF_Font *font, char *text, size_t capacity,
+                                  float max_width)
+{
+    char full[METAR_MAX_RAW];
+    snprintf(full, sizeof(full), "%s", text);
+    size_t full_len = strlen(full);
+
+    for (size_t keep = full_len; keep > 0; keep--) {
+        size_t prefix = keep < full_len ? (keep > 3 ? keep - 3 : 0) : full_len;
+        if (prefix + 4 > capacity) continue;
+        memcpy(text, full, prefix);
+        memcpy(text + prefix, "...", 4);
+        int width = 0;
+        TTF_GetStringSize(font, text, 0, &width, NULL);
+        if ((float)width <= max_width) return;
+    }
+    text[0] = '\0';
+}
+
 /* Dim METAR text inline with the bottom-left display buttons. */
 static void draw_metar_overlay(AppState *app)
 {
@@ -1228,39 +1247,53 @@ static void draw_metar_overlay(AppState *app)
     const float available_w = (float)app->proj.screen_w - BTN_MARGIN - x;
     if (available_w <= 0.0f) return;
 
-    char line[METAR_MAX_RAW];
-    snprintf(line, sizeof(line), "%s", raw[0] ? raw :
+    char lines[2][METAR_MAX_RAW] = {{0}};
+    char words[METAR_MAX_RAW];
+    snprintf(words, sizeof(words), "%s", raw[0] ? raw :
              (in_progress ? "Fetching METAR" : "METAR unavailable"));
-    int line_width = 0;
-    TTF_GetStringSize(app->font, line, 0, &line_width, NULL);
-    if ((float)line_width > available_w) {
-        char full[METAR_MAX_RAW];
-        snprintf(full, sizeof(full), "%s", line);
-        size_t full_len = strlen(full);
-        bool fits = false;
-        for (size_t keep = full_len; keep > 0; keep--) {
-            size_t prefix = keep < full_len ? (keep > 3 ? keep - 3 : 0) : full_len;
-            memcpy(line, full, prefix);
-            line[prefix] = '\0';
-            if (prefix < full_len)
-                memcpy(line + prefix, "...", 4);
-            TTF_GetStringSize(app->font, line, 0, &line_width, NULL);
-            if ((float)line_width <= available_w) {
-                fits = true;
+    int line_index = 0;
+    bool truncated = false;
+    char *save = NULL;
+    for (char *word = strtok_r(words, " \t", &save);
+         word; word = strtok_r(NULL, " \t", &save)) {
+        char candidate[METAR_MAX_RAW];
+        if (lines[line_index][0])
+            snprintf(candidate, sizeof(candidate), "%s %s", lines[line_index], word);
+        else
+            snprintf(candidate, sizeof(candidate), "%s", word);
+
+        int candidate_width = 0;
+        TTF_GetStringSize(app->font, candidate, 0, &candidate_width, NULL);
+        if ((float)candidate_width <= available_w) {
+            snprintf(lines[line_index], sizeof(lines[line_index]), "%s", candidate);
+        } else if (line_index == 0) {
+            line_index = 1;
+            snprintf(lines[line_index], sizeof(lines[line_index]), "%s", word);
+            TTF_GetStringSize(app->font, lines[line_index], 0, &candidate_width, NULL);
+            if ((float)candidate_width > available_w) {
+                truncated = true;
                 break;
             }
+        } else {
+            truncated = true;
+            break;
         }
-        if (!fits) line[0] = '\0';
     }
+    if (truncated)
+        metar_ellipsis_to_fit(app->font, lines[line_index],
+                              sizeof(lines[line_index]), available_w);
 
     const Uint8 *label = app->config.col_label;
     Uint8 r = (Uint8)((unsigned)label[0] * 65 / 100);
     Uint8 g = (Uint8)((unsigned)label[1] * 65 / 100);
     Uint8 b = (Uint8)((unsigned)label[2] * 65 / 100);
     Uint8 alpha = last_fetch_ok || raw[0] == '\0' ? 210 : 145;
-    const float y = (float)app->proj.screen_h - BTN_MARGIN - BTN_SZ +
-                    ((float)BTN_SZ - (float)TTF_GetFontHeight(app->font)) * 0.5f;
-    draw_text(app, line, x, y, r, g, b, alpha);
+    const float line_h = (float)TTF_GetFontHeight(app->font) + 1.0f;
+    int line_count = lines[1][0] ? 2 : (lines[0][0] ? 1 : 0);
+    float y = (float)app->proj.screen_h - BTN_MARGIN - BTN_SZ +
+              ((float)BTN_SZ - line_h * (float)line_count) * 0.5f;
+    for (int i = 0; i < line_count; i++)
+        draw_text(app, lines[i], x, y + line_h * (float)i, r, g, b, alpha);
 }
 
 static void draw_night_filter(AppState *app)

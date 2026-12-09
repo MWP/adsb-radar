@@ -1251,37 +1251,29 @@ static void draw_metar_overlay(AppState *app)
     char words[METAR_MAX_RAW];
     snprintf(words, sizeof(words), "%s", raw[0] ? raw :
              (in_progress ? "Fetching METAR" : "METAR unavailable"));
-    int line_index = 0;
-    bool truncated = false;
+    char *tokens[METAR_MAX_RAW / 2 + 1];
+    int token_count = 0;
     char *save = NULL;
     for (char *word = strtok_r(words, " \t", &save);
-         word; word = strtok_r(NULL, " \t", &save)) {
-        char candidate[METAR_MAX_RAW];
-        if (lines[line_index][0])
-            snprintf(candidate, sizeof(candidate), "%s %s", lines[line_index], word);
-        else
-            snprintf(candidate, sizeof(candidate), "%s", word);
+         word && token_count < (int)SDL_arraysize(tokens);
+         word = strtok_r(NULL, " \t", &save))
+        tokens[token_count++] = word;
 
-        int candidate_width = 0;
-        TTF_GetStringSize(app->font, candidate, 0, &candidate_width, NULL);
-        if ((float)candidate_width <= available_w) {
-            snprintf(lines[line_index], sizeof(lines[line_index]), "%s", candidate);
-        } else if (line_index == 0) {
-            line_index = 1;
-            snprintf(lines[line_index], sizeof(lines[line_index]), "%s", word);
-            TTF_GetStringSize(app->font, lines[line_index], 0, &candidate_width, NULL);
-            if ((float)candidate_width > available_w) {
-                truncated = true;
-                break;
-            }
-        } else {
-            truncated = true;
-            break;
-        }
+    /* Split by METAR groups (space-separated sections), not by line width,
+       so both rows carry an even share of the report. */
+    int split = (token_count + 1) / 2;
+    for (int i = 0; i < token_count; i++) {
+        int row = i < split ? 0 : 1;
+        size_t used = strlen(lines[row]);
+        snprintf(lines[row] + used, sizeof(lines[row]) - used, "%s%s",
+                 used ? " " : "", tokens[i]);
     }
-    if (truncated)
-        metar_ellipsis_to_fit(app->font, lines[line_index],
-                              sizeof(lines[line_index]), available_w);
+    for (int row = 0; row < 2; row++) {
+        int width = 0;
+        TTF_GetStringSize(app->font, lines[row], 0, &width, NULL);
+        if ((float)width > available_w)
+            metar_ellipsis_to_fit(app->font, lines[row], sizeof(lines[row]), available_w);
+    }
 
     const Uint8 *label = app->config.col_label;
     Uint8 r = (Uint8)((unsigned)label[0] * 65 / 100);

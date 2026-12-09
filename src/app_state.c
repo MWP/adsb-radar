@@ -180,6 +180,11 @@ static bool init_ttf(AppState *app)
     if (!app->list_font)
         app->list_font = app->font;   /* silent fallback */
 
+    app->metar_font = TTF_OpenFont(app->config.font_path,
+                                    app->config.font_size_pt * 1.15f);
+    if (!app->metar_font)
+        app->metar_font = app->font;
+
     return true;
 }
 
@@ -420,6 +425,10 @@ void app_state_destroy(AppState *app)
     if (app->list_font && app->list_font != app->font) {
         TTF_CloseFont(app->list_font);
         app->list_font = NULL;
+    }
+    if (app->metar_font && app->metar_font != app->font) {
+        TTF_CloseFont(app->metar_font);
+        app->metar_font = NULL;
     }
     if (app->font) {
         TTF_CloseFont(app->font);

@@ -1270,9 +1270,9 @@ static void draw_metar_overlay(AppState *app)
     }
     for (int row = 0; row < 2; row++) {
         int width = 0;
-        TTF_GetStringSize(app->font, lines[row], 0, &width, NULL);
+        TTF_GetStringSize(app->metar_font, lines[row], 0, &width, NULL);
         if ((float)width > available_w)
-            metar_ellipsis_to_fit(app->font, lines[row], sizeof(lines[row]), available_w);
+            metar_ellipsis_to_fit(app->metar_font, lines[row], sizeof(lines[row]), available_w);
     }
 
     const Uint8 *label = app->config.col_label;
@@ -1280,12 +1280,13 @@ static void draw_metar_overlay(AppState *app)
     Uint8 g = (Uint8)((unsigned)label[1] * 65 / 100);
     Uint8 b = (Uint8)((unsigned)label[2] * 65 / 100);
     Uint8 alpha = last_fetch_ok || raw[0] == '\0' ? 210 : 145;
-    const float line_h = (float)TTF_GetFontHeight(app->font) + 1.0f;
+    const float line_h = (float)TTF_GetFontHeight(app->metar_font) + 1.0f;
     int line_count = lines[1][0] ? 2 : (lines[0][0] ? 1 : 0);
     float y = (float)app->proj.screen_h - BTN_MARGIN - BTN_SZ +
               ((float)BTN_SZ - line_h * (float)line_count) * 0.5f;
     for (int i = 0; i < line_count; i++)
-        draw_text(app, lines[i], x, y + line_h * (float)i, r, g, b, alpha);
+        draw_text_f(app, app->metar_font, lines[i], x,
+                    y + line_h * (float)i, r, g, b, alpha);
 }
 
 static void draw_night_filter(AppState *app)

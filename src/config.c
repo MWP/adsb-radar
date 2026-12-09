@@ -67,7 +67,7 @@ void config_defaults(Config *cfg)
     cfg->col_night_filter[0] = 255; cfg->col_night_filter[1] = 70;
     cfg->col_night_filter[2] = 50;  cfg->col_night_filter[3] = 255;
 
-    strncpy(cfg->font_path, "assets/fonts/DejaVuSans.ttf",
+    strncpy(cfg->font_path, "assets/fonts/DejaVuSansMono.ttf",
             sizeof(cfg->font_path) - 1);
     cfg->font_size_pt      = 12.0f;
     cfg->list_font_path[0] = '\0';

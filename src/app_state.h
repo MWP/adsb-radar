@@ -33,6 +33,7 @@ typedef struct AppState {
     TTF_Font        *clock_font; /* oversized monospace clock display; may equal font */
     TTF_Font        *label_font; /* aircraft labels; may equal font */
     TTF_Font        *list_font;  /* for aircraft list panel; may equal font */
+    TTF_Font        *metar_font; /* slightly larger METAR text; may equal font */
 
     AircraftList     aircraft_list;
     MapGeometry     *map_layers[MAX_MAP_LAYERS];

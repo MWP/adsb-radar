@@ -86,7 +86,7 @@ To update the client later, run `git pull`, rebuild with `./build.sh -DBUILD_REA
 - **Aircraft list panel** — collapsible panel listing aircraft currently in the viewport, with callsign, altitude and speed; RSSI is optional
 - **Separate server Pi** — run the antenna and decoder on one Pi and the display on another
 - **Serial GPS** — NMEA reader thread; re-centres the map on your own position when locked
-- **Airport weather** — optional top-right METAR panel for a configurable ICAO airport, refreshed in the background
+- **Airport weather** — optional METAR text for a configurable ICAO airport, inline with the bottom button row
 - **Touch and mouse input** — zoom, pan, and button controls; safe on touch-only displays
 - **Imperial and metric units** — nm/kt/ft or km/km/h/m, switchable in config
 - **KMS/DRM framebuffer** — runs on a bare Raspberry Pi TTY with no desktop compositor
@@ -104,7 +104,7 @@ Everything below was added on top of Mark Williams' original version:
 - **Scope-style symbols and trails** — `dot_style = square|circle`, `altitude_color` on/off, and `trail_style = radar` for discrete history dots like a real scope.
 - **Aircraft database** — `assets/aircraft.db` (built from tar1090-db, regenerate with `tools/build_aircraft_db.py`) adds type, registration, model description and year for feeds that lack them, such as plain dump1090-fa.
 - **Coverage plot** — per-bearing range arcs; optional `COV` and `RST` buttons (`coverage_buttons = true`).
-- **METAR panel** — fetches and displays the latest report for a configurable ICAO airport in the top-right corner.
+- **METAR display** — fetches the latest report for a configurable ICAO airport and displays it inline with the bottom-row buttons.
 - **Clock and status HUD** — switch the top-left clock between analog, digital with seconds, and digital without seconds; optional aircraft, range and GPS details appear below it. `COV`/`RST` are hidden unless enabled.
 - **Night mode** — `NGT`/`DAY` button with a red tint.
 - **Raspberry Pi display service** — `scripts/install-display.sh` adds device-group access and enables the KMS/DRM display at boot.
@@ -297,7 +297,7 @@ Key sections:
 
 The top-left clock has a large living-room display. Click or tap its panel to cycle between a radar-style analog clock face, digital time with seconds, and digital time without seconds. The default is digital time without seconds; the date and map coordinates are not shown in the clock panel.
 
-To show a METAR in the top-right corner, set a four-character ICAO code in the `[metar]` section of your main or local config:
+To show a METAR beside the bottom-row buttons, set a four-character ICAO code in the `[metar]` section of your main or local config:
 
 ```ini
 [metar]

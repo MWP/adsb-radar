@@ -1200,10 +1200,10 @@ static void draw_emergency_alert(AppState *app, const Aircraft *snap, int count)
     draw_text(app, text, box.x + 12.0f, box.y + 5.0f, 255, 255, 255, 255);
 }
 
-/* Dim METAR text in the top-right corner, clear of the optional list toggle. */
+/* Dim METAR text inline with the bottom-left display buttons. */
 static void draw_metar_overlay(AppState *app)
 {
-    if (!app->config.metar_airport[0] || !app->metar.mutex || app->ac_list_open)
+    if (!app->config.metar_airport[0] || !app->metar.mutex)
         return;
 
     char raw[METAR_MAX_RAW];
@@ -1214,43 +1214,43 @@ static void draw_metar_overlay(AppState *app)
     last_fetch_ok = app->metar.last_fetch_ok;
     SDL_UnlockMutex(app->metar.mutex);
 
-    const float right_reserve = app->config.show_aircraft_list_button
-                              ? BTN_MARGIN + BTN_SZ + BTN_GAP : BTN_MARGIN;
-    const float panel_w = fminf((float)app->proj.screen_w * 0.55f, 560.0f);
-    const float panel_x = fmaxf(8.0f, (float)app->proj.screen_w - right_reserve - panel_w);
-    const float panel_y = BTN_MARGIN;
-    const float text_w = fmaxf(40.0f, (float)app->proj.screen_w - right_reserve - panel_x);
-    const float line_h = (float)TTF_GetFontHeight(app->font) + 2.0f;
-    char lines[4][METAR_MAX_RAW] = {{0}};
-    int line_count = 0;
+    /* Start after the rightmost bottom-left button that is currently shown. */
+    float x = BTN_MARGIN;
+    if (app->config.show_exit_button)
+        x += BTN_SZ + BTN_GAP;
+    if (app->config.show_buttons) {
+        x += BTN_SZ + BTN_GAP; /* NGT / DAY */
+        if (app->config.coverage_buttons)
+            x += 2.0f * (BTN_SZ + BTN_GAP); /* COV and RST */
+    }
+    x += BTN_GAP;
 
-    if (raw[0]) {
-        char words[METAR_MAX_RAW];
-        snprintf(words, sizeof(words), "%s", raw);
-        char *save = NULL;
-        for (char *word = strtok_r(words, " \t", &save);
-             word && line_count < (int)SDL_arraysize(lines);
-             word = strtok_r(NULL, " \t", &save)) {
-            char candidate[METAR_MAX_RAW];
-            if (lines[line_count][0])
-                snprintf(candidate, sizeof(candidate), "%s %s", lines[line_count], word);
-            else
-                snprintf(candidate, sizeof(candidate), "%s", word);
-            int candidate_w = 0;
-            TTF_GetStringSize(app->font, candidate, 0, &candidate_w, NULL);
-            if (lines[line_count][0] && (float)candidate_w > text_w) {
-                line_count++;
-                if (line_count >= (int)SDL_arraysize(lines)) break;
-                snprintf(lines[line_count], sizeof(lines[line_count]), "%s", word);
-            } else {
-                snprintf(lines[line_count], sizeof(lines[line_count]), "%s", candidate);
+    const float available_w = (float)app->proj.screen_w - BTN_MARGIN - x;
+    if (available_w <= 0.0f) return;
+
+    char line[METAR_MAX_RAW];
+    snprintf(line, sizeof(line), "%s", raw[0] ? raw :
+             (in_progress ? "Fetching METAR" : "METAR unavailable"));
+    int line_width = 0;
+    TTF_GetStringSize(app->font, line, 0, &line_width, NULL);
+    if ((float)line_width > available_w) {
+        char full[METAR_MAX_RAW];
+        snprintf(full, sizeof(full), "%s", line);
+        size_t full_len = strlen(full);
+        bool fits = false;
+        for (size_t keep = full_len; keep > 0; keep--) {
+            size_t prefix = keep < full_len ? (keep > 3 ? keep - 3 : 0) : full_len;
+            memcpy(line, full, prefix);
+            line[prefix] = '\0';
+            if (prefix < full_len)
+                memcpy(line + prefix, "...", 4);
+            TTF_GetStringSize(app->font, line, 0, &line_width, NULL);
+            if ((float)line_width <= available_w) {
+                fits = true;
+                break;
             }
         }
-        if (line_count < (int)SDL_arraysize(lines) && lines[line_count][0]) line_count++;
-    } else {
-        snprintf(lines[0], sizeof(lines[0]), "%s",
-                 in_progress ? "Fetching METAR" : "METAR unavailable");
-        line_count = 1;
+        if (!fits) line[0] = '\0';
     }
 
     const Uint8 *label = app->config.col_label;
@@ -1258,13 +1258,9 @@ static void draw_metar_overlay(AppState *app)
     Uint8 g = (Uint8)((unsigned)label[1] * 65 / 100);
     Uint8 b = (Uint8)((unsigned)label[2] * 65 / 100);
     Uint8 alpha = last_fetch_ok || raw[0] == '\0' ? 210 : 145;
-    for (int i = 0; i < line_count; i++) {
-        int line_width = 0;
-        TTF_GetStringSize(app->font, lines[i], 0, &line_width, NULL);
-        float x = (float)app->proj.screen_w - right_reserve - (float)line_width;
-        if (x < panel_x) x = panel_x;
-        draw_text(app, lines[i], x, panel_y + line_h * (float)i, r, g, b, alpha);
-    }
+    const float y = (float)app->proj.screen_h - BTN_MARGIN - BTN_SZ +
+                    ((float)BTN_SZ - (float)TTF_GetFontHeight(app->font)) * 0.5f;
+    draw_text(app, line, x, y, r, g, b, alpha);
 }
 
 static void draw_night_filter(AppState *app)

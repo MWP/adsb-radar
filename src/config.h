@@ -42,6 +42,8 @@ typedef struct {
     int   dump1090_port;
     int   poll_interval_ms;
     char  aircraft_json_path[512]; /* non-empty: read local file instead of HTTP */
+    char  metar_airport[8];        /* four-character ICAO station; empty disables METAR */
+    int   metar_refresh_interval_ms;
 
     /* Display */
     int   screen_width;

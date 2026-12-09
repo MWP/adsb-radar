@@ -86,6 +86,7 @@ To update the client later, run `git pull`, rebuild with `./build.sh -DBUILD_REA
 - **Aircraft list panel** — collapsible panel listing aircraft currently in the viewport, with callsign, altitude and speed; RSSI is optional
 - **Separate server Pi** — run the antenna and decoder on one Pi and the display on another
 - **Serial GPS** — NMEA reader thread; re-centres the map on your own position when locked
+- **Airport weather** — optional METAR text for a configurable ICAO airport, inline with the bottom button row
 - **Touch and mouse input** — zoom, pan, and button controls; safe on touch-only displays
 - **Imperial and metric units** — nm/kt/ft or km/km/h/m, switchable in config
 - **KMS/DRM framebuffer** — runs on a bare Raspberry Pi TTY with no desktop compositor
@@ -103,6 +104,7 @@ Everything below was added on top of Mark Williams' original version:
 - **Scope-style symbols and trails** — `dot_style = square|circle`, `altitude_color` on/off, and `trail_style = radar` for discrete history dots like a real scope.
 - **Aircraft database** — `assets/aircraft.db` (built from tar1090-db, regenerate with `tools/build_aircraft_db.py`) adds type, registration, model description and year for feeds that lack them, such as plain dump1090-fa.
 - **Coverage plot** — per-bearing range arcs; optional `COV` and `RST` buttons (`coverage_buttons = true`).
+- **METAR display** — fetches the latest report for a configurable ICAO airport and displays it inline with the bottom-row buttons.
 - **Clock and status HUD** — switch the top-left clock between analog, digital with seconds, and digital without seconds; optional aircraft, range and GPS details appear below it. `COV`/`RST` are hidden unless enabled.
 - **Night mode** — `NGT`/`DAY` button with a red tint.
 - **Raspberry Pi display service** — `scripts/install-display.sh` adds device-group access and enables the KMS/DRM display at boot.
@@ -283,6 +285,7 @@ Key sections:
 | Section | Purpose |
 | --- | --- |
 | `[network]` | dump1090/readsb host, port, poll interval, or local file path |
+| `[metar]` | optional four-character airport code and METAR refresh interval |
 | `[display]` | window size, fullscreen, video driver, max-range circle, `show_buttons`, `aircraft_list_button` (AC list toggle, default off), `coverage_buttons` (COV/RST, default off), `stats_details` (active/total/max range/GPS lines under the clock, default off) |
 | `[map]` | up to 16 GeoJSON/SHP layers with optional per-layer colour |
 | `[view]` | map centre (lat/lon) and initial zoom level |
@@ -293,6 +296,16 @@ Key sections:
 | `[colours]` | RGBA colours for every display element |
 
 The top-left clock has a large living-room display. Click or tap its panel to cycle between a radar-style analog clock face, digital time with seconds, and digital time without seconds. The default is digital time without seconds; the date and map coordinates are not shown in the clock panel.
+
+To show a METAR beside the bottom-row buttons, set a four-character ICAO code in the `[metar]` section of your main or local config:
+
+```ini
+[metar]
+airport = EHAM
+refresh_interval_minutes = 10
+```
+
+The latest raw report is fetched from the Aviation Weather Center API in a separate background thread, so a slow request does not interrupt aircraft updates. On a failed refresh, the last successful report remains visible in a dimmer style. This requires `curl` and an internet connection. Leave `airport` empty to hide the report.
 
 ---
 

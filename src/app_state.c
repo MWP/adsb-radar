@@ -282,6 +282,11 @@ bool app_state_init(AppState *app, int argc, char **argv)
     app->gps.last_centred_lon = 1000.0;
     app->gps_thread           = NULL;
 
+    /* METAR state is only displayed when an airport is configured. */
+    app->metar.mutex = SDL_CreateMutex();
+    app->metar.request_in_progress = app->config.metar_airport[0] != '\0';
+    app->metar_thread = NULL;
+
     load_map(app);
 
     /* Threading primitives */
@@ -303,6 +308,31 @@ bool app_state_init(AppState *app, int argc, char **argv)
                         "GPS thread failed: %s", SDL_GetError());
             free(gps_args);
         }
+    }
+
+    /* METAR uses an independent thread so HTTPS requests never delay aircraft polling. */
+    if (app->config.metar_airport[0] && app->metar.mutex) {
+        MetarThreadArgs *metar_args = malloc(sizeof(MetarThreadArgs));
+        if (metar_args) {
+            metar_args->config = &app->config;
+            metar_args->metar = &app->metar;
+            metar_args->quit_mutex = app->quit_mutex;
+            metar_args->wake_cond = app->wake_cond;
+            metar_args->quit = &app->quit;
+            app->metar_thread = SDL_CreateThread(metar_thread_func, "metar", metar_args);
+            if (!app->metar_thread) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "METAR thread failed: %s", SDL_GetError());
+                free(metar_args);
+                app->metar.request_in_progress = false;
+            }
+        } else {
+            app->metar.request_in_progress = false;
+        }
+    } else if (app->config.metar_airport[0]) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "METAR state mutex unavailable; METAR display disabled");
+        app->metar.request_in_progress = false;
     }
 
     /* Start network thread */
@@ -328,7 +358,7 @@ bool app_state_init(AppState *app, int argc, char **argv)
 void app_state_destroy(AppState *app)
 {
     /* Signal all background threads to quit */
-    if (app->net_thread || app->gps_thread) {
+    if (app->net_thread || app->gps_thread || app->metar_thread) {
         SDL_LockMutex(app->quit_mutex);
         app->quit = true;
         SDL_BroadcastCondition(app->wake_cond);   /* wakes both net and gps threads */
@@ -341,11 +371,19 @@ void app_state_destroy(AppState *app)
             SDL_WaitThread(app->net_thread, NULL);
             app->net_thread = NULL;
         }
+        if (app->metar_thread) {
+            SDL_WaitThread(app->metar_thread, NULL);
+            app->metar_thread = NULL;
+        }
     }
 
     if (app->gps.gps_mutex) {
         SDL_DestroyMutex(app->gps.gps_mutex);
         app->gps.gps_mutex = NULL;
+    }
+    if (app->metar.mutex) {
+        SDL_DestroyMutex(app->metar.mutex);
+        app->metar.mutex = NULL;
     }
 
     if (app->wake_cond)  { SDL_DestroyCondition(app->wake_cond);  app->wake_cond  = NULL; }

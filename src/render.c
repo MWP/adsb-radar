@@ -1,6 +1,7 @@
 // adsb-radar — SDL render pipeline: map layers, aircraft dots, trails, labels, HUD, and buttons
 // Copyright (C) 2026 Mark Williams
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _POSIX_C_SOURCE 200809L
 #include "render.h"
 #include "app_state.h"
 #include "gps.h"
@@ -1199,6 +1200,94 @@ static void draw_emergency_alert(AppState *app, const Aircraft *snap, int count)
     draw_text(app, text, box.x + 12.0f, box.y + 5.0f, 255, 255, 255, 255);
 }
 
+static void metar_ellipsis_to_fit(TTF_Font *font, char *text, size_t capacity,
+                                  float max_width)
+{
+    char full[METAR_MAX_RAW];
+    snprintf(full, sizeof(full), "%s", text);
+    size_t full_len = strlen(full);
+
+    for (size_t keep = full_len; keep > 0; keep--) {
+        size_t prefix = keep < full_len ? (keep > 3 ? keep - 3 : 0) : full_len;
+        if (prefix + 4 > capacity) continue;
+        memcpy(text, full, prefix);
+        memcpy(text + prefix, "...", 4);
+        int width = 0;
+        TTF_GetStringSize(font, text, 0, &width, NULL);
+        if ((float)width <= max_width) return;
+    }
+    text[0] = '\0';
+}
+
+/* Dim METAR text inline with the bottom-left display buttons. */
+static void draw_metar_overlay(AppState *app)
+{
+    if (!app->config.metar_airport[0] || !app->metar.mutex)
+        return;
+
+    char raw[METAR_MAX_RAW];
+    bool in_progress, last_fetch_ok;
+    SDL_LockMutex(app->metar.mutex);
+    snprintf(raw, sizeof(raw), "%s", app->metar.raw);
+    in_progress = app->metar.request_in_progress;
+    last_fetch_ok = app->metar.last_fetch_ok;
+    SDL_UnlockMutex(app->metar.mutex);
+
+    /* Start after the rightmost bottom-left button that is currently shown. */
+    float x = BTN_MARGIN;
+    if (app->config.show_exit_button)
+        x += BTN_SZ + BTN_GAP;
+    if (app->config.show_buttons) {
+        x += BTN_SZ + BTN_GAP; /* NGT / DAY */
+        if (app->config.coverage_buttons)
+            x += 2.0f * (BTN_SZ + BTN_GAP); /* COV and RST */
+    }
+    x += BTN_GAP;
+
+    const float available_w = (float)app->proj.screen_w - BTN_MARGIN - x;
+    if (available_w <= 0.0f) return;
+
+    char lines[2][METAR_MAX_RAW] = {{0}};
+    char words[METAR_MAX_RAW];
+    snprintf(words, sizeof(words), "%s", raw[0] ? raw :
+             (in_progress ? "Fetching METAR" : "METAR unavailable"));
+    char *tokens[METAR_MAX_RAW / 2 + 1];
+    int token_count = 0;
+    char *save = NULL;
+    for (char *word = strtok_r(words, " \t", &save);
+         word && token_count < (int)SDL_arraysize(tokens);
+         word = strtok_r(NULL, " \t", &save))
+        tokens[token_count++] = word;
+
+    /* Split by METAR groups (space-separated sections), not by line width,
+       so both rows carry an even share of the report. */
+    int split = (token_count + 1) / 2;
+    for (int i = 0; i < token_count; i++) {
+        int row = i < split ? 0 : 1;
+        size_t used = strlen(lines[row]);
+        snprintf(lines[row] + used, sizeof(lines[row]) - used, "%s%s",
+                 used ? " " : "", tokens[i]);
+    }
+    for (int row = 0; row < 2; row++) {
+        int width = 0;
+        TTF_GetStringSize(app->font, lines[row], 0, &width, NULL);
+        if ((float)width > available_w)
+            metar_ellipsis_to_fit(app->font, lines[row], sizeof(lines[row]), available_w);
+    }
+
+    const Uint8 *label = app->config.col_label;
+    Uint8 r = (Uint8)((unsigned)label[0] * 65 / 100);
+    Uint8 g = (Uint8)((unsigned)label[1] * 65 / 100);
+    Uint8 b = (Uint8)((unsigned)label[2] * 65 / 100);
+    Uint8 alpha = last_fetch_ok || raw[0] == '\0' ? 210 : 145;
+    const float line_h = (float)TTF_GetFontHeight(app->font) + 1.0f;
+    int line_count = lines[1][0] ? 2 : (lines[0][0] ? 1 : 0);
+    float y = (float)app->proj.screen_h - BTN_MARGIN - BTN_SZ +
+              ((float)BTN_SZ - line_h * (float)line_count) * 0.5f;
+    for (int i = 0; i < line_count; i++)
+        draw_text(app, lines[i], x, y + line_h * (float)i, r, g, b, alpha);
+}
+
 static void draw_night_filter(AppState *app)
 {
     if (!app->night_mode) return;
@@ -1484,6 +1573,9 @@ void render_frame(AppState *app)
         snapshot[draw_count++] = snapshot[i];
     }
     draw_aircraft_list(app, snapshot, draw_count);
+
+    /* Keep the METAR above the map and clear of the top-right toggle button. */
+    draw_metar_overlay(app);
 
     /* 9. Buttons (drawn on top of list panel) */
     draw_nav_buttons(app);

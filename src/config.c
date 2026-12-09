@@ -26,6 +26,7 @@ void config_defaults(Config *cfg)
     strncpy(cfg->dump1090_host, "127.0.0.1", sizeof(cfg->dump1090_host) - 1);
     cfg->dump1090_port    = 8080;
     cfg->poll_interval_ms = 1000;
+    cfg->metar_refresh_interval_ms = 10 * 60 * 1000;
 
     cfg->screen_width  = 0;
     cfg->screen_height = 0;
@@ -257,6 +258,13 @@ static void parse_ini(Config *cfg, FILE *f, LegacyMap *legacy)
             cfg->poll_interval_ms = atoi(val);
         else if (MATCH("network", "local_json"))
             strncpy(cfg->aircraft_json_path, val, sizeof(cfg->aircraft_json_path) - 1);
+        else if (MATCH("metar", "airport"))
+            strncpy(cfg->metar_airport, val, sizeof(cfg->metar_airport) - 1);
+        else if (MATCH("metar", "refresh_interval_minutes")) {
+            int minutes = atoi(val);
+            if (minutes > 0 && minutes <= 1440)
+                cfg->metar_refresh_interval_ms = minutes * 60 * 1000;
+        }
 
         else if (MATCH("display", "width"))
             cfg->screen_width = atoi(val);

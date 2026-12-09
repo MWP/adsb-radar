@@ -236,11 +236,12 @@ static void parse_ini(Config *cfg, FILE *f, LegacyMap *legacy)
             continue;
         }
 
-        char *equals = strchr(line, '=');
-        if (!equals) continue;
-        *equals = '\0';
-        char *key = line;
-        char *val = equals + 1;
+        char key[256] = "", val[512] = "";
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        snprintf(key, sizeof(key), "%s", line);
+        snprintf(val, sizeof(val), "%s", eq + 1);
         trim(key); trim(val);
         if (!key[0]) continue;
 

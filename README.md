@@ -239,14 +239,14 @@ Key options:
 
 The antenna and decoder can run on a second Raspberry Pi placed where reception is best, while the display Pi pulls the data over your network. `scripts/install-server.sh` sets up the server Pi: it builds the pinned readsb version and serves `/data/aircraft.json` over HTTP on port 8080. See [docs/SERVER.md](docs/SERVER.md) for the full walkthrough.
 
-On the display Pi, point adsb-radar at the server and comment out `local_json`, otherwise the local file is read and the network settings are ignored:
+On the display Pi, point adsb-radar at the server and set `local_json` to empty, otherwise the local file is read and the network settings are ignored. (Commenting it out only works when editing the main ini; in a `*.local.ini` override a missing key keeps the base value, so use an empty value there.)
 
 ```ini
 [network]
 host             = 192.168.1.50
 port             = 8080
 poll_interval_ms = 500
-# local_json = /tmp/aircraft.json
+local_json       =
 ```
 
 The server has no authentication, so keep it on your home network.

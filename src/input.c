@@ -83,12 +83,14 @@ static bool check_buttons(AppState *app, float x, float y,
 {
     int sw = app->proj.screen_w, sh = app->proj.screen_h;
 
-    /* List toggle — always active regardless of show_buttons */
-    SDL_FRect list_r;
-    render_list_toggle_rect(sw, &list_r);
-    if (point_in_rect(x, y, &list_r)) {
-        app->ac_list_open = !app->ac_list_open;
-        return true;
+    /* List toggle — independent of show_buttons, but opt-in. */
+    if (app->config.show_aircraft_list_button) {
+        SDL_FRect list_r;
+        render_list_toggle_rect(sw, &list_r);
+        if (point_in_rect(x, y, &list_r)) {
+            app->ac_list_open = !app->ac_list_open;
+            return true;
+        }
     }
 
     /* The clock display is also a touch/click zone for cycling its modes. */

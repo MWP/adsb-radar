@@ -283,7 +283,7 @@ Key sections:
 | Section | Purpose |
 | --- | --- |
 | `[network]` | dump1090/readsb host, port, poll interval, or local file path |
-| `[display]` | window size, fullscreen, video driver, max-range circle, `show_buttons`, `coverage_buttons` (COV/RST, default off), `stats_details` (active/total/max range/GPS lines under the clock, default off) |
+| `[display]` | window size, fullscreen, video driver, max-range circle, `show_buttons`, `aircraft_list_button` (AC list toggle, default off), `coverage_buttons` (COV/RST, default off), `stats_details` (active/total/max range/GPS lines under the clock, default off) |
 | `[map]` | up to 16 GeoJSON/SHP layers with optional per-layer colour |
 | `[view]` | map centre (lat/lon) and initial zoom level |
 | `[aircraft]` | age/fade timeouts, trail length, dot size, heading line length |
@@ -373,7 +373,7 @@ There are no pan arrows. On-screen buttons respond to both click and tap:
 | `GPS` | Toggle GPS re-centring (shown only when GPS is enabled) |
 | `COV` (bottom-left, next to `NGT`; needs `coverage_buttons = true`) | Show/hide the coverage plot (outlined when on) |
 | `RST` (bottom-left; needs `coverage_buttons = true`) | Reset accumulated maximum-range and bearing-sector coverage |
-| `AC` / `X` (top-right) | Expand/collapse the aircraft list panel |
+| `AC` / `X` (top-right; needs `aircraft_list_button = true`) | Expand/collapse the aircraft list panel |
 | Clock (top-left) | Cycle analog clock, digital HH:MM:SS, and digital HH:MM |
 | `EXIT` (bottom-left) | Quit (shown only when `exit_button = true` in config) |
 

@@ -124,10 +124,8 @@ void config_defaults(Config *cfg)
     cfg->col_max_range_fill[0]  = 255; cfg->col_max_range_fill[1] = 100;
     cfg->col_max_range_fill[2]  = 0;   cfg->col_max_range_fill[3] = 30;
     cfg->coverage_polygon       = true;
-    cfg->col_coverage[0]        = 80;  cfg->col_coverage[1]       = 200;
-    cfg->col_coverage[2]        = 255; cfg->col_coverage[3]       = 100;
     cfg->col_coverage_fill[0]   = 80;  cfg->col_coverage_fill[1]  = 200;
-    cfg->col_coverage_fill[2]   = 255; cfg->col_coverage_fill[3]  = 18;
+    cfg->col_coverage_fill[2]   = 255; cfg->col_coverage_fill[3]  = 12;
     cfg->col_inactive[0] = 130; cfg->col_inactive[1] = 130;
     cfg->col_inactive[2] = 130; cfg->col_inactive[3] = 255;
 
@@ -420,7 +418,6 @@ static void parse_ini(Config *cfg, FILE *f, LegacyMap *legacy)
         else if (MATCH("colours", "gps_marker"))   parse_color(val, cfg->col_gps_marker);
         else if (MATCH("colours", "max_range"))      parse_color(val, cfg->col_max_range);
         else if (MATCH("colours", "max_range_fill")) parse_color(val, cfg->col_max_range_fill);
-        else if (MATCH("colours", "coverage"))       parse_color(val, cfg->col_coverage);
         else if (MATCH("colours", "coverage_fill"))  parse_color(val, cfg->col_coverage_fill);
         else if (MATCH("colours", "inactive"))       parse_color(val, cfg->col_inactive);
 

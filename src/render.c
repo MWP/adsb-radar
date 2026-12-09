@@ -345,10 +345,7 @@ static int coverage_bin(double ref_lat, double ref_lon, double lat, double lon)
     return bin >= COVERAGE_BINS ? COVERAGE_BINS - 1 : bin;
 }
 
-/* Polar bar chart of the farthest aircraft seen in each bearing sector: a pie
-   slice per sector with an arc as its outer edge.  The outline follows only the
-   outer arcs and the steps between neighbouring sectors, never back to the
-   centre, so a single far aircraft doesn't draw a long spike. */
+/* Polar bar chart of the farthest aircraft seen in each bearing sector. */
 #define COVERAGE_ARC_STEPS 3
 
 static void draw_coverage_polygon(AppState *app)
@@ -368,26 +365,15 @@ static void draw_coverage_polygon(AppState *app)
     SDL_FColor fill = { f[0] / 255.0f, f[1] / 255.0f, f[2] / 255.0f, f[3] / 255.0f };
     SDL_Vertex verts[COVERAGE_BINS * COVERAGE_ARC_STEPS * 3];
     int nv = 0;
-
-    SDL_FPoint line[COVERAGE_BINS * (COVERAGE_ARC_STEPS + 1)];
-    int nl = 0;
-
-    const Uint8 *c = app->config.col_coverage;
     SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(app->renderer, c[0], c[1], c[2], c[3]);
 
     for (int i = 0; i < COVERAGE_BINS; i++) {
         float r = (float)app->bearing_range_km[i] * px_per_km;
-        if (!(r > 0.0f)) {
-            if (nl >= 2) SDL_RenderLines(app->renderer, line, nl);
-            nl = 0;
-            continue;
-        }
+        if (!(r > 0.0f)) continue;
         SDL_FPoint prev = { 0, 0 };
         for (int s = 0; s <= COVERAGE_ARC_STEPS; s++) {
             float a = (float)(i * COVERAGE_ARC_STEPS + s) * step;
             SDL_FPoint p = { cx + r * sinf(a), cy - r * cosf(a) };
-            line[nl++] = p;
             if (s > 0) {
                 verts[nv++] = (SDL_Vertex){ { cx, cy }, fill, { 0, 0 } };
                 verts[nv++] = (SDL_Vertex){ prev,       fill, { 0, 0 } };
@@ -396,7 +382,6 @@ static void draw_coverage_polygon(AppState *app)
             prev = p;
         }
     }
-    if (nl >= 2) SDL_RenderLines(app->renderer, line, nl);
     if (nv > 0) SDL_RenderGeometry(app->renderer, NULL, verts, nv, NULL, 0);
 }
 

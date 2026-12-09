@@ -125,7 +125,6 @@ typedef struct {
     Uint8 col_gps_marker[4];
     Uint8 col_max_range[4];
     Uint8 col_max_range_fill[4];
-    Uint8 col_coverage[4];
     Uint8 col_coverage_fill[4];
     Uint8 col_inactive[4];        /* dot/trail/heading colour for stale aircraft */
 } Config;
